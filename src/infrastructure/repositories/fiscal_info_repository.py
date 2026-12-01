@@ -1,3 +1,4 @@
+from datetime import date
 from typing import Any
 
 from sqlalchemy import text
@@ -109,7 +110,7 @@ class FiscalInfoRepository(FiscalInfoRepositoryPort):
             );
         """
 
-        rows = [
+        rows: list[dict[str, int | str | date]] = [
             {
                 "fiscal_info_id": fiscal_info_id,
                 "regimen_code": regimen_code,
