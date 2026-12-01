@@ -28,18 +28,18 @@ class CfdiParser:
         """
 
         try:
-            # 1. Decodificar bytes a string UTF-8
-            xml_string = xml_content.decode("utf-8")
+            # 1. Parsear directamente los bytes con satcfdi. lxml respeta la
+            #    declaración <?xml encoding="..."?>. Pasarle un str ya
+            #    decodificado que conserve esa declaración provoca el error
+            #    "Unicode strings with encoding declaration are not supported".
+            cfdi_obj = CFDI.from_string(xml_content)  # type: ignore
 
-            # 2. Parsear con satcfdi
-            cfdi_obj = CFDI.from_string(xml_string)  # type: ignore
-
-            # 3. Convertir a diccionario y traducir al formato canónico.
+            # 2. Convertir a diccionario y traducir al formato canónico.
             #    El mapper actúa como allowlist: descarta los campos sensibles
             #    del XML (Sello, Certificado, NoCertificado, SelloCFD...).
             factura_dict = to_canonical_payload(dict(cfdi_obj))  # type: ignore
 
-            # 4. Convertir Decimal/date/Code a tipos serializables por JSON.
+            # 3. Convertir Decimal/date/Code a tipos serializables por JSON.
             factura_dict = CfdiParser._clean_dict_values(factura_dict)  # type: ignore
 
             tipo_comprobante = str(factura_dict.get("tipo_de_comprobante", ""))
@@ -53,8 +53,6 @@ class CfdiParser:
 
             return CfdiDto.from_dict(factura_dict)
 
-        except UnicodeDecodeError:
-            raise ValueError("El contenido XML no es válido UTF-8.")
         except ValueError:
             raise
         except Exception as e:

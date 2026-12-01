@@ -126,8 +126,23 @@ def test_parse_bytes_rejects_non_income_cfdi() -> None:
             CfdiParser.parse_bytes(b"<xml/>")
 
 
-def test_parse_bytes_rejects_invalid_utf8() -> None:
-    with pytest.raises(ValueError, match="UTF-8"):
+def test_parse_bytes_passes_raw_bytes_to_satcfdi() -> None:
+    """El XML con declaración de encoding solo es válido como bytes (lxml)."""
+    raw = _raw_cfdi(SAMPLES[0])
+    xml = b'<?xml version="1.0" encoding="UTF-8"?><cfdi:Comprobante/>'
+
+    with patch(
+        _PARSE_TARGET, side_effect=lambda *_a, **_k: copy.deepcopy(raw)
+    ) as from_string:
+        CfdiParser.parse_bytes(xml)
+
+    passed = from_string.call_args.args[0]
+    assert isinstance(passed, bytes)
+    assert passed == xml
+
+
+def test_parse_bytes_rejects_invalid_xml() -> None:
+    with pytest.raises(ValueError, match="Error al parsear el XML CFDI"):
         CfdiParser.parse_bytes(b"\xff\xfe")
 
 
