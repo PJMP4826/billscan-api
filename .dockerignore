@@ -1,8 +1,29 @@
+# Contexto de build: solo lo necesario para la imagen.
+# Regla: si no lo necesita el runtime, no entra. En especial, ningún .env.
 __pycache__/
-.vscode/
-.env
-storage/
 *.pyc
-.git
-.pytest_cache
+*.pyo
+.pytest_cache/
 .venv/
+venv/
+.git/
+.gitignore
+.github/
+.vscode/
+.devcontainer/
+.env
+.env.*
+storage/
+uploads/
+logs/
+*.log
+test/
+tests/
+docs/
+*.md
+Makefile
+render.yaml
+docker-compose.yml
+docker-compose.*.yml
+deploy/
+scripts/
