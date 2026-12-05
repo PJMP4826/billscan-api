@@ -200,7 +200,7 @@ class InitiateBillingUseCase:
                 return
 
             logger.error(
-                f"Error al iniciar facturación para el receipt {receipt_id}: {exc}"
+                f"Error al iniciar facturación para el receipt {receipt_id}: {exc.args[0] if exc.args else "Sin error encontrado"}"
             )
 
             failure = BillingFailure.from_exception(exc)
