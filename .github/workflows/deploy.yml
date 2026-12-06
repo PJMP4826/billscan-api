@@ -1,0 +1,152 @@
+# Deploy BillScan API — VPS + Docker Compose + GHCR.
+#
+# Flujo: push a main -> build en GitHub Actions -> push a GHCR
+# (latest + sha-<sha>) -> scp de deploy/ al VPS -> ssh: pull + up -d --wait.
+# La imagen NUNCA se construye en el VPS y el repo NUNCA se clona allí.
+#
+# Secrets de GitHub requeridos (Settings -> Secrets and variables -> Actions):
+#   DEPLOY_HOST            IP o dominio del VPS (puede ser faustomendoza.tech
+#                          una vez el DNS apunte al VPS)
+#   DEPLOY_USER            usuario no root del VPS con permiso de Docker
+#   DEPLOY_SSH_KEY         clave privada SSH (ed25519) de ese usuario
+#   DEPLOY_SSH_KNOWN_HOSTS (opcional, recomendado) contenido de known_hosts
+#                          para el VPS; si está vacío se hace ssh-keyscan
+#                          (TOFU: verificar la huella la primera vez, DEPLOY.md §4)
+#   DEPLOY_PATH            directorio en el VPS con el compose, p. ej. /opt/billscan
+# No hace falta ningún secret para GHCR: el login usa el GITHUB_TOKEN
+# automático (packages: write). El VPS ya debe estar logueado a GHCR con
+# un token read:packages para el `docker compose pull` manual; el pull del
+# CI usa ese login del VPS, no pasa tokens por SSH.
+#
+# Versiones fijadas y verificadas 2026-12-01 (Node 24, no Node 20):
+#   actions/checkout@v7, docker/setup-buildx-action@v4,
+#   docker/login-action@v4, docker/build-push-action@v7.
+# No se usa appleboy/ssh-action ni scp-action: el SSH/SCP se hace con el
+# cliente OpenSSH del runner, auditable y sin otra dependencia de terceros.
+# No se usa docker/metadata-action: los tags se construyen a mano (latest +
+# sha-<sha completo>), sin sorpresas.
+
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ghcr.io/pjmp4826/billscan-api
+
+jobs:
+  build-push:
+    runs-on: ubuntu-latest
+    outputs:
+      image_tag: ${{ steps.tag.outputs.image_tag }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: tag
+        run: echo "image_tag=sha-${{ github.sha }}" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ./Dockerfile
+          # Solo amd64: el VPS es x86_64. Multi-arch con QEMU multiplicaría
+          # el tiempo de build y no aporta nada aquí.
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ env.IMAGE_NAME }}:latest
+            ${{ env.IMAGE_NAME }}:${{ steps.tag.outputs.image_tag }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    runs-on: ubuntu-latest
+    needs: build-push
+    environment: production
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Prepare SSH
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_SSH_KNOWN_HOSTS: ${{ secrets.DEPLOY_SSH_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          if [ -n "${DEPLOY_SSH_KNOWN_HOSTS:-}" ]; then
+            printf '%s\n' "$DEPLOY_SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          else
+            # TOFU: solo aceptable si la huella se verificó en el primer
+            # despliegue manual (DEPLOY.md §4-§5). Mejor: rellenar el secret.
+            ssh-keyscan -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts
+          fi
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Copy deploy files and backup script to VPS
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+        run: |
+          set -euo pipefail
+          ssh "$DEPLOY_USER@$DEPLOY_HOST" "mkdir -p '$DEPLOY_PATH'"
+          # deploy/. incluye .env.example (oculto); deploy/* lo perdería.
+          scp -r deploy/. "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/"
+          scp scripts/backup_db.sh "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/backup_db.sh"
+          ssh "$DEPLOY_USER@$DEPLOY_HOST" "chmod +x '$DEPLOY_PATH/backup_db.sh'"
+
+      - name: Pull, migrate and restart on VPS
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+          IMAGE_TAG: ${{ needs.build-push.outputs.image_tag }}
+        run: |
+          set -euo pipefail
+          # DEPLOY_PATH se expande en el runner (fuera del heredoc entrecomillado);
+          # dentro del heredoc nada se expande en local: todo es remoto.
+          ssh "$DEPLOY_USER@$DEPLOY_HOST" "cd '$DEPLOY_PATH' && IMAGE_TAG='$IMAGE_TAG' bash -s" <<'REMOTE'
+          set -euo pipefail
+          # Ya estamos en $DEPLOY_PATH (el cd va en el comando ssh de arriba).
+          # El .env del VPS ya existe (DEPLOY.md §3). IMAGE_TAG se exporta
+          # solo para esta invocación; latest apunta a la misma imagen.
+          export IMAGE_TAG
+          docker compose pull
+          # --wait: falla si algún healthcheck (postgres, migrate, app)
+          # no llega a healthy en el tiempo de Compose. El despliegue
+          # se detiene aquí y la app vieja sigue corriendo si el fallo
+          # es en migrate; si falla en app tras el up, ver DEPLOY.md §10.
+          docker compose up -d --wait --remove-orphans
+          docker compose ps
+          # Recarga de Caddy si cambió el Caddyfile (se copia en cada deploy).
+          docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
+          # Humo HTTPS contra el dominio del .env del VPS.
+          DOMAIN="$(grep -E '^DOMAIN=' .env | cut -d= -f2-)"
+          curl -fsS "https://$DOMAIN/" | head -c 200
+          echo
+          echo "Smoke OK: https://$DOMAIN/ responde."
+          docker image prune -f
+          REMOTE

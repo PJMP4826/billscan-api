@@ -3,7 +3,8 @@
 *.pyc
 __pycache__/
 *.log
-scripts/
+# scripts/ se versiona: scripts/backup_db.sh es parte del despliegue.
+# Los scripts locales de usar y tirar van fuera del repo.
 tests/
 uploads/
 graphify-out/

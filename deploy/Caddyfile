@@ -1,0 +1,38 @@
+# Caddy — BillScan API, dominio {$DOMAIN}, HTTPS automático (Let's Encrypt).
+# {$DOMAIN} y {$ACME_EMAIL} vienen del entorno del contenedor (deploy/docker-compose.yml).
+# Límite de body: 10 MB por archivo x 10 archivos por lote + overhead
+# multipart = 105 MB. Es el tope del proxy; el tope por archivo en la app
+# todavía no existe en código (ver deploy/PROPOSED-CHANGES.md, diff 2).
+# Sin ese diff, un lote de 10 x 10 MB puede pasar Caddy y tumbar la app por
+# OOM: por eso el límite de archivos por lote también se propone en ese diff.
+
+{$DOMAIN} {
+	tls {$ACME_EMAIL}
+
+	encode zstd gzip
+
+	# Cabeceras de seguridad básicas para una API.
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+	}
+
+	request_body {
+		max_size 105MB
+	}
+
+	# La app es el único upstream. Caddy añade X-Forwarded-*; uvicorn los
+	# acepta solo desde IPs privadas (--forwarded-allow-ips en el Dockerfile).
+	reverse_proxy app:8000 {
+		header_up Host {host}
+		header_up X-Real-IP {remote_host}
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}
