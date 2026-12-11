@@ -47,6 +47,60 @@ class Settings(BaseSettings):
         description="FacturaGPT Webhook signing secret (whsec_...)",
     )
 
+    # BrowserUse Provider (Browser Use Cloud)
+    browser_use_api_key: str = Field(
+        default="",
+        description="Browser Use Cloud API key (se exige al usar el adapter)",
+    )
+    browser_use_model: str = Field(
+        default="gpt-6-luna",
+        description="Modelo del agente de Browser Use Cloud",
+    )
+    browser_use_max_cost_usd: float = Field(
+        default=0.20,
+        description=(
+            "Tope de costo LLM+búsqueda por intento de facturación (USD). "
+            "No cubre browser ni proxy."
+        ),
+    )
+    browser_use_timeout_seconds: float = Field(
+        default=600.0,
+        description="Timeout local de espera por el run de Browser Use (segundos)",
+    )
+    browser_use_proxy_country_code: str = Field(
+        default="mx",
+        description="Código de país del proxy residencial de Browser Use",
+    )
+    browser_use_keep_alive: int = Field(
+        default=120,
+        description="Segundos que Browser Use conserva vivo el browser tras el run",
+    )
+
+    # Billing provider selection + reconciliation
+    billing_provider: str = Field(
+        default="facturagpt",
+        description=(
+            "Proveedor de facturación activo: 'facturagpt' o 'browser_use'. "
+            "Selecciona el adapter que usa InitiateBillingUseCase y si se "
+            "activa el loop de reconciliación por polling."
+        ),
+    )
+    billing_reconcile_interval_seconds: float = Field(
+        default=15.0,
+        description="Cada cuántos segundos corre el loop de reconciliación",
+    )
+    billing_reconcile_min_age_seconds: float = Field(
+        default=30.0,
+        description=(
+            "Antigüedad mínima (segundos) que debe tener un timbrado en "
+            "PROCESSING antes de consultarlo por polling"
+        ),
+    )
+    billing_reconcile_batch_size: int = Field(
+        default=20,
+        description="Máximo de receipts a reconciliar por iteración",
+    )
+
     # Billing quota
     billing_max_invoices_per_rfc: int = Field(
         default=3,
