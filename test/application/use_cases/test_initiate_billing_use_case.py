@@ -177,15 +177,20 @@ class _FakeReceiptRepository:
 
 
 class _FakeBillingProvider:
-    def __init__(self, error: Exception | None = None) -> None:
+    def __init__(
+        self,
+        error: Exception | None = None,
+        result: InvoiceResult | None = None,
+    ) -> None:
         self.submitted: list[Any] = []
         self._error = error
+        self._result = result
 
     async def submit_invoice(self, request: Any) -> InvoiceResult:
         self.submitted.append(request)
         if self._error:
             raise self._error
-        return InvoiceResult(session_id="session-123")
+        return self._result or InvoiceResult(session_id="session-123")
 
 
 def _build_use_case(

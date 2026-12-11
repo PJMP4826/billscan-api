@@ -1,0 +1,312 @@
+import asyncio
+import base64
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from src.application.commands.invoice_request_command import InvoiceRequestCommand
+from src.application.dtos.billing_customer_dto import BillingCustomerInfoDto
+from src.application.dtos.invoice_files_dto import InvoiceFiles
+from src.domain.enums.billing_status import BillingStatus
+from src.domain.enums.invoice_use import InvoiceUse
+from src.domain.enums.tax_regime import TaxRegime
+from src.infrastructure.adapters.billing_providers import (
+    browser_use_billing_adapter as adapter_module,
+)
+from src.infrastructure.adapters.billing_providers.browser_use_billing_adapter import (
+    BrowserUseBillingAdapter,
+)
+from src.infrastructure.adapters.billing_providers.browser_use_prompt_builder import (
+    build_invoice_task,
+)
+from src.shared.errors.billing_exceptions import BillingProviderError
+
+
+class _FakeResponse:
+    def __init__(self, content: bytes = b"<xml/>") -> None:
+        self.content = content
+        self.headers = {"Content-Type": "application/xml"}
+
+    def raise_for_status(self) -> None:
+        return None
+
+
+class _FakeAsyncClient:
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        pass
+
+    async def __aenter__(self) -> "_FakeAsyncClient":
+        return self
+
+    async def __aexit__(self, *args: Any) -> None:
+        return None
+
+    async def get(self, url: str) -> _FakeResponse:
+        return _FakeResponse()
+
+    async def put(
+        self, url: str, content: bytes, headers: dict[str, str]
+    ) -> _FakeResponse:
+        return _FakeResponse()
+
+
+class _FakeFileStorage:
+    def __init__(self) -> None:
+        self.uploads: list[dict[str, Any]] = []
+
+    async def upload(self, key: str, data: bytes, mime_type: str) -> str:
+        self.uploads.append({"key": key, "data": data, "mime_type": mime_type})
+        return key
+
+
+class _FakeWorkspaces:
+    def __init__(self, files: list[Any]) -> None:
+        self._files = files
+
+    async def create(self, name: str) -> Any:
+        return SimpleNamespace(id="workspace-1")
+
+    async def upload_files(self, workspace_id: str, items: list[Any]) -> Any:
+        return SimpleNamespace(
+            files=[
+                SimpleNamespace(id="file-1", upload_url="https://upload.test/put")
+            ]
+        )
+
+    async def files(
+        self, workspace_id: str, prefix: str | None = None, include_urls: bool = True
+    ) -> Any:
+        selected = [
+            f for f in self._files if prefix is None or f.path.startswith(prefix)
+        ]
+        return SimpleNamespace(files=selected)
+
+
+class _FakeRuns:
+    def __init__(self, run: Any) -> None:
+        self._run = run
+        self.create_kwargs: dict[str, Any] = {}
+        self.cancelled: list[str] = []
+
+    async def create(self, task: str, **kwargs: Any) -> Any:
+        self.create_kwargs = kwargs
+        return SimpleNamespace(id="run-1", session_id="session-1")
+
+    async def get(self, run_id: str) -> Any:
+        return self._run
+
+    async def cancel(self, run_id: str) -> None:
+        self.cancelled.append(run_id)
+
+
+class _FakeClient:
+    def __init__(self, run: Any, files: list[Any]) -> None:
+        self.workspaces = _FakeWorkspaces(files)
+        self.runs = _FakeRuns(run)
+
+    async def __aenter__(self) -> "_FakeClient":
+        return self
+
+    async def __aexit__(self, *args: Any) -> None:
+        return None
+
+
+def _request(**overrides: Any) -> InvoiceRequestCommand:
+    values: dict[str, Any] = {
+        "external_id": "receipt-uuid-1",
+        "ticket_image_b64": base64.b64encode(b"fake-image").decode("utf-8"),
+        "customer_info": BillingCustomerInfoDto(
+            razon_social="ACME SA DE CV",
+            rfc="ACM010101AAA",
+            email="facturas@acme.mx",
+            regimen=TaxRegime.R601,
+            cp="06600",
+            address="CALLE REFORMA 222",
+        ),
+        "invoice_use": InvoiceUse.G03,
+    }
+    values.update(overrides)
+    return InvoiceRequestCommand(**values)
+
+
+def _run(
+    *,
+    status: str = "completed",
+    output: dict[str, Any] | None = None,
+    error: str | None = None,
+) -> Any:
+    return SimpleNamespace(
+        status=SimpleNamespace(value=status),
+        output=output,
+        error=error,
+        session_id="session-1",
+        workspace_id="workspace-1",
+        metadata={"external_id": "receipt-uuid-1"},
+    )
+
+
+def _build_adapter(
+    monkeypatch: pytest.MonkeyPatch, client: _FakeClient
+) -> tuple[BrowserUseBillingAdapter, _FakeFileStorage]:
+    storage = _FakeFileStorage()
+    adapter = BrowserUseBillingAdapter(
+        api_key="test-key",
+        file_storage=storage,
+        client_factory=lambda api_key: client,
+    )
+
+    async def fake_upload_file(
+        client: Any,
+        workspace_id: str,
+        filename: str,
+        data: bytes,
+        mime_type: str,
+    ) -> Any:
+        return SimpleNamespace(id="file-1")
+
+    monkeypatch.setattr(adapter, "_upload_file", fake_upload_file)
+    monkeypatch.setattr(adapter_module.httpx, "AsyncClient", _FakeAsyncClient)
+    return adapter, storage
+
+
+def test_build_invoice_task_injects_fiscal_data():
+    task = build_invoice_task(_request())
+
+    assert "ACM010101AAA" in task
+    assert "ACME SA DE CV" in task
+    assert "facturas@acme.mx" in task
+    assert "General de Ley Personas Morales" in task
+    assert "G03" in task
+    assert "Constancia de Situación Fiscal" not in task
+
+
+def test_build_invoice_task_requires_customer_info():
+    with pytest.raises(BillingProviderError) as exc_info:
+        build_invoice_task(_request(customer_info=None))
+
+    assert exc_info.value.error_code == "BILLING_MISSING_CUSTOMER_INFO"
+
+
+def test_submit_invoice_is_fast_and_returns_processing(monkeypatch):
+    client = _FakeClient(run=_run(output={}), files=[])
+    adapter, storage = _build_adapter(monkeypatch, client)
+
+    result = asyncio.run(adapter.submit_invoice(_request()))
+
+    assert result.status is BillingStatus.PROCESSING
+    assert result.session_id == "run-1"
+    assert result.external_id == "receipt-uuid-1"
+    assert storage.uploads == []
+    assert client.runs.create_kwargs["max_cost_usd"] == 0.20
+    assert client.runs.create_kwargs["attached_file_ids"] == ["file-1"]
+    assert client.runs.create_kwargs["metadata"] == {"external_id": "receipt-uuid-1"}
+
+
+def test_get_invoice_status_maps_processing(monkeypatch):
+    client = _FakeClient(run=_run(status="running"), files=[])
+    adapter, _ = _build_adapter(monkeypatch, client)
+
+    result = asyncio.run(adapter.get_invoice_status("run-1"))
+
+    assert result.status is BillingStatus.PROCESSING
+    assert result.external_id == "receipt-uuid-1"
+
+
+def test_get_invoice_status_maps_completed(monkeypatch):
+    client = _FakeClient(run=_run(status="completed", output={}), files=[])
+    adapter, _ = _build_adapter(monkeypatch, client)
+
+    result = asyncio.run(adapter.get_invoice_status("run-1"))
+
+    assert result.status is BillingStatus.COMPLETED
+
+
+def test_get_invoice_status_maps_failed_run(monkeypatch):
+    client = _FakeClient(
+        run=_run(status="failed", output=None, error="portal caído"), files=[]
+    )
+    adapter, _ = _build_adapter(monkeypatch, client)
+
+    result = asyncio.run(adapter.get_invoice_status("run-1"))
+
+    assert result.status is BillingStatus.FAILED
+    assert result.error_code == "BROWSER_RUN_FAILED"
+    assert result.error_message == "portal caído"
+
+
+def test_get_invoice_status_maps_cancelled_to_failed(monkeypatch):
+    client = _FakeClient(run=_run(status="cancelled", output=None), files=[])
+    adapter, _ = _build_adapter(monkeypatch, client)
+
+    result = asyncio.run(adapter.get_invoice_status("run-1"))
+
+    assert result.status is BillingStatus.FAILED
+    assert result.error_code == "BROWSER_RUN_CANCELLED"
+
+
+def test_get_invoice_files_resolves_workspace_urls(monkeypatch):
+    client = _FakeClient(
+        run=_run(
+            output={
+                "facturado": True,
+                "folio_fiscal": "UUID-123",
+                "archivo_xml": "outputs/factura.xml",
+                "archivo_pdf": "outputs/factura.pdf",
+            }
+        ),
+        files=[
+            SimpleNamespace(path="outputs/factura.xml", url="https://files.test/xml"),
+            SimpleNamespace(path="outputs/factura.pdf", url="https://files.test/pdf"),
+        ],
+    )
+    adapter, _ = _build_adapter(monkeypatch, client)
+
+    files = asyncio.run(adapter.get_invoice_files("run-1"))
+
+    assert isinstance(files, InvoiceFiles)
+    assert files.xml_url == "https://files.test/xml"
+    assert files.pdf_url == "https://files.test/pdf"
+
+
+def test_download_invoice_file_returns_bytes(monkeypatch):
+    client = _FakeClient(run=_run(output={}), files=[])
+    adapter, _ = _build_adapter(monkeypatch, client)
+
+    data, mime_type = asyncio.run(
+        adapter.download_invoice_file("https://files.test/xml")
+    )
+
+    assert data == b"<xml/>"
+    assert mime_type == "application/xml"
+
+
+def test_submit_invoice_rejects_invalid_base64():
+    adapter = BrowserUseBillingAdapter(
+        api_key="test-key", file_storage=_FakeFileStorage()
+    )
+
+    with pytest.raises(BillingProviderError) as exc_info:
+        asyncio.run(adapter.submit_invoice(_request(ticket_image_b64="not-base64")))
+
+    assert exc_info.value.error_code == "BILLING_INVALID_TICKET_IMAGE"
+
+
+def test_upload_file_presigns_and_puts_ticket(monkeypatch):
+    client = _FakeClient(run=_run(output={}), files=[])
+    adapter = BrowserUseBillingAdapter(
+        api_key="test-key", file_storage=_FakeFileStorage()
+    )
+    monkeypatch.setattr(adapter_module.httpx, "AsyncClient", _FakeAsyncClient)
+
+    uploaded = asyncio.run(
+        adapter._upload_file(
+            client=client,
+            workspace_id="workspace-1",
+            filename="ticket.jpg",
+            data=b"fake-image",
+            mime_type="image/jpeg",
+        )
+    )
+
+    assert uploaded.id == "file-1"
