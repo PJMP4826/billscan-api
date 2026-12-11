@@ -4,6 +4,11 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from browser_use_sdk.v4 import (
+    APIKeySpendLimitError,
+    BrowserUseError,
+    CredentialNotSupportedError,
+)
 
 from src.application.commands.invoice_request_command import InvoiceRequestCommand
 from src.application.dtos.billing_customer_dto import BillingCustomerInfoDto
@@ -203,6 +208,75 @@ def test_submit_invoice_is_fast_and_returns_processing(monkeypatch):
     assert client.runs.create_kwargs["metadata"] == {"external_id": "receipt-uuid-1"}
 
 
+def test_submit_invoice_maps_insufficient_balance(monkeypatch):
+    client = _FakeClient(run=_run(output={}), files=[])
+    adapter, _ = _build_adapter(monkeypatch, client)
+
+    async def raise_insufficient_balance(task: str, **kwargs: Any) -> Any:
+        raise BrowserUseError(402, "Insufficient balance: credits are used up.")
+
+    client.runs.create = raise_insufficient_balance
+
+    with pytest.raises(BillingProviderError) as exc_info:
+        asyncio.run(adapter.submit_invoice(_request()))
+
+    assert exc_info.value.error_code == "BILLING_INSUFFICIENT_BALANCE"
+    assert "Insufficient balance" in str(exc_info.value)
+
+
+def test_submit_invoice_maps_spend_limit(monkeypatch):
+    client = _FakeClient(run=_run(output={}), files=[])
+    adapter, _ = _build_adapter(monkeypatch, client)
+
+    async def raise_spend_limit(task: str, **kwargs: Any) -> Any:
+        raise APIKeySpendLimitError(
+            402,
+            "Monthly spend limit reached.",
+            code="spend_limit_exceeded",
+            cap=10.0,
+            spent=10.0,
+        )
+
+    client.runs.create = raise_spend_limit
+
+    with pytest.raises(BillingProviderError) as exc_info:
+        asyncio.run(adapter.submit_invoice(_request()))
+
+    assert exc_info.value.error_code == "BILLING_SPEND_LIMIT_EXCEEDED"
+
+
+def test_submit_invoice_maps_unsupported_credentials_to_auth_error(monkeypatch):
+    client = _FakeClient(run=_run(output={}), files=[])
+    adapter, _ = _build_adapter(monkeypatch, client)
+
+    async def raise_unsupported_credentials(task: str, **kwargs: Any) -> Any:
+        raise CredentialNotSupportedError(400, "Restricted credential.")
+
+    client.runs.create = raise_unsupported_credentials
+
+    with pytest.raises(BillingProviderError) as exc_info:
+        asyncio.run(adapter.submit_invoice(_request()))
+
+    assert exc_info.value.error_code == "BILLING_AUTH_ERROR"
+
+
+def test_submit_invoice_maps_non_billing_browser_use_error_to_provider_error(
+    monkeypatch,
+):
+    client = _FakeClient(run=_run(output={}), files=[])
+    adapter, _ = _build_adapter(monkeypatch, client)
+
+    async def raise_browser_use_error(task: str, **kwargs: Any) -> Any:
+        raise BrowserUseError(500, "Internal server error.")
+
+    client.runs.create = raise_browser_use_error
+
+    with pytest.raises(BillingProviderError) as exc_info:
+        asyncio.run(adapter.submit_invoice(_request()))
+
+    assert exc_info.value.error_code == "BROWSER_USE_ERROR"
+
+
 def test_get_invoice_status_maps_processing(monkeypatch):
     client = _FakeClient(run=_run(status="running"), files=[])
     adapter, _ = _build_adapter(monkeypatch, client)
@@ -214,12 +288,46 @@ def test_get_invoice_status_maps_processing(monkeypatch):
 
 
 def test_get_invoice_status_maps_completed(monkeypatch):
-    client = _FakeClient(run=_run(status="completed", output={}), files=[])
+    client = _FakeClient(
+        run=_run(status="completed", output={"facturado": True}), files=[]
+    )
     adapter, _ = _build_adapter(monkeypatch, client)
 
     result = asyncio.run(adapter.get_invoice_status("run-1"))
 
     assert result.status is BillingStatus.COMPLETED
+
+
+def test_get_invoice_status_maps_completed_not_invoiced_to_failed(monkeypatch):
+    client = _FakeClient(
+        run=_run(
+            status="completed",
+            output={
+                "facturado": False,
+                "codigo_motivo": "ticket_vencido",
+                "motivo": "El ticket ya venció",
+                "reintentable": False,
+            },
+        ),
+        files=[],
+    )
+    adapter, _ = _build_adapter(monkeypatch, client)
+
+    result = asyncio.run(adapter.get_invoice_status("run-1"))
+
+    assert result.status is BillingStatus.FAILED
+    assert result.error_code == "TICKET_VENCIDO"
+    assert result.error_message == "El ticket ya venció"
+
+
+def test_get_invoice_status_completed_invalid_output_maps_to_failed(monkeypatch):
+    client = _FakeClient(run=_run(status="completed", output=None), files=[])
+    adapter, _ = _build_adapter(monkeypatch, client)
+
+    result = asyncio.run(adapter.get_invoice_status("run-1"))
+
+    assert result.status is BillingStatus.FAILED
+    assert result.error_code == "BROWSER_INVALID_OUTPUT"
 
 
 def test_get_invoice_status_maps_failed_run(monkeypatch):
@@ -267,6 +375,17 @@ def test_get_invoice_files_resolves_workspace_urls(monkeypatch):
     assert isinstance(files, InvoiceFiles)
     assert files.xml_url == "https://files.test/xml"
     assert files.pdf_url == "https://files.test/pdf"
+
+
+def test_get_invoice_files_maps_invalid_output_to_provider_error(monkeypatch):
+    client = _FakeClient(run=_run(output={"facturado": "invalid"}), files=[])
+    adapter, _ = _build_adapter(monkeypatch, client)
+
+    with pytest.raises(BillingProviderError) as exc_info:
+        asyncio.run(adapter.get_invoice_files("run-1"))
+
+    assert exc_info.value.error_code == "BROWSER_INVALID_OUTPUT"
+    assert "salida estructurada inválida" in exc_info.value.get_message().lower()
 
 
 def test_download_invoice_file_returns_bytes(monkeypatch):

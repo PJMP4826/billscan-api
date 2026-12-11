@@ -23,7 +23,19 @@ from collections.abc import Callable
 from typing import Any
 
 import httpx
+from pydantic import ValidationError
 
+from browser_use_sdk.v4 import (  # type: ignore
+    APIKeySpendLimitError,
+    AsyncBrowserUse,
+    BrowserUseError,
+    CredentialNotSupportedError,
+    WorkspaceFileInfo,
+    WorkspaceFileUploadItem,
+    WorkspaceFileUploadResponseItem,
+    RunSummary,
+    RunStatus,
+)
 from src.application.commands.invoice_request_command import InvoiceRequestCommand
 from src.application.dtos.invoice_files_dto import InvoiceFiles
 from src.application.dtos.invoice_result_dto import InvoiceResult
@@ -37,13 +49,25 @@ from src.infrastructure.schemas.browser_use_schemas.browser_use_invoice_result i
 from src.infrastructure.adapters.billing_providers.browser_use_prompt_builder import (
     build_invoice_task,
 )
-from src.shared.errors.billing_exceptions import BillingProviderError
+from src.shared.errors.billing_exceptions import (
+    BillingAuthError,
+    BillingInsufficientBalanceError,
+    BillingProviderError,
+    BillingSpendLimitError,
+)
 
 _SAFE_CHARS = re.compile(r"[^A-Za-z0-9_-]+")
 
-_PROCESSING_RUN_STATUSES = {"queued", "dispatching", "running"}
-_TERMINAL_OK_STATUS = "completed"
-_TERMINAL_FAILED_STATUSES = {"failed", "cancelled"}
+_PROCESSING_RUN_STATUSES: set[str] = {
+    RunStatus.queued.value,
+    RunStatus.dispatching.value,
+    RunStatus.running.value,
+}
+_TERMINAL_OK_STATUS: str = RunStatus.completed.value
+_TERMINAL_FAILED_STATUSES: set[str] = {
+    RunStatus.failed.value,
+    RunStatus.cancelled.value,
+}
 
 
 def _safe_filename(value: str | None, fallback: str) -> str:
@@ -91,10 +115,6 @@ class BrowserUseBillingAdapter(BillingProviderPort):
         """Timeout máximo de un run; lo usa el reconciliador para expirar runs."""
         return self._timeout_seconds
 
-    # ------------------------------------------------------------------
-    # BillingProviderPort implementation
-    # ------------------------------------------------------------------
-
     async def submit_invoice(self, request: InvoiceRequestCommand) -> InvoiceResult:
         task = build_invoice_task(request)
         ticket_bytes = self._decode_ticket(request.ticket_image_b64)
@@ -137,6 +157,41 @@ class BrowserUseBillingAdapter(BillingProviderPort):
                 )
         except BillingProviderError:
             raise
+        except APIKeySpendLimitError as exc:
+            logger.error(
+                "BrowserUse falló al iniciar la factura del receipt %s: %s",
+                request.external_id,
+                exc,
+                exc_info=True,
+            )
+            raise BillingSpendLimitError(
+                f"BrowserUse falló al iniciar la factura: {exc}",
+            ) from exc
+        except CredentialNotSupportedError as exc:
+            logger.error(
+                "BrowserUse falló al iniciar la factura del receipt %s: %s",
+                request.external_id,
+                exc,
+                exc_info=True,
+            )
+            raise BillingAuthError(
+                f"BrowserUse rechazó las credenciales para iniciar la factura: {exc}",
+            ) from exc
+        except BrowserUseError as exc:
+            logger.error(
+                "BrowserUse falló al iniciar la factura del receipt %s: %s",
+                request.external_id,
+                exc,
+                exc_info=True,
+            )
+            if exc.status_code == 402:
+                raise BillingInsufficientBalanceError(
+                    f"BrowserUse falló al iniciar la factura: {exc}",
+                ) from exc
+            raise BillingProviderError(
+                f"BrowserUse falló al iniciar la factura: {exc}",
+                error_code="BROWSER_USE_ERROR",
+            ) from exc
         except Exception as exc:  # noqa: BLE001 - se traduce a error de dominio
             logger.error(
                 "BrowserUse falló al iniciar la factura del receipt %s: %s",
@@ -168,19 +223,13 @@ class BrowserUseBillingAdapter(BillingProviderPort):
                 error_code="BROWSER_STATUS_ERROR",
             ) from exc
 
-        status_value = getattr(run.status, "value", str(run.status))
+        status_value = run.status.value
         external_id = self._external_id_from_run(run)
 
-        if status_value == _TERMINAL_OK_STATUS:
-            return InvoiceResult(
-                session_id=session_id,
-                external_id=external_id,
-                status=BillingStatus.COMPLETED,
-            )
+        # Fallo terminal del run: no hay salida estructurada que interpretar.
         if status_value in _TERMINAL_FAILED_STATUSES:
             message = (
-                getattr(run, "error", None)
-                or f"El run de BrowserUse terminó en estado {status_value}."
+                run.error or f"El run de BrowserUse terminó en estado {status_value}."
             )
             return InvoiceResult(
                 session_id=session_id,
@@ -194,10 +243,48 @@ class BrowserUseBillingAdapter(BillingProviderPort):
                 error_message=str(message)[:500],
             )
 
+        # El run sigue en curso (queued/dispatching/running): sin output todavía.
+        if status_value in _PROCESSING_RUN_STATUSES:
+            return InvoiceResult(
+                session_id=session_id,
+                external_id=external_id,
+                status=BillingStatus.PROCESSING,
+            )
+
+        # El agente terminó; el éxito real depende de que el portal timbrara.
+        try:
+            result = self._result_from_run(run, session_id)
+        except BillingProviderError as exc:
+            return InvoiceResult(
+                session_id=session_id,
+                external_id=external_id,
+                status=BillingStatus.FAILED,
+                error_code=exc.error_code,
+                error_message=exc.get_message()[:500],
+            )
+
+        if result.facturado:
+            return InvoiceResult(
+                session_id=session_id,
+                external_id=external_id,
+                status=BillingStatus.COMPLETED,
+            )
+
+        message = (
+            result.motivo or result.mensaje_portal or "El portal no timbró el CFDI."
+        )
+        if result.reintentable:
+            message = f"{message} (reintentable)"
         return InvoiceResult(
             session_id=session_id,
             external_id=external_id,
-            status=BillingStatus.PROCESSING,
+            status=BillingStatus.FAILED,
+            error_code=(
+                result.codigo_motivo.value.upper()
+                if result.codigo_motivo is not None
+                else "BROWSER_NOT_INVOICED"
+            ),
+            error_message=str(message)[:500],
         )
 
     async def get_invoice_files(self, session_id: str) -> InvoiceResult | InvoiceFiles:
@@ -205,7 +292,7 @@ class BrowserUseBillingAdapter(BillingProviderPort):
             client = self._create_client()
             async with client:
                 run = await client.runs.get(session_id)
-                status_value = getattr(run.status, "value", str(run.status))
+                status_value = run.status.value
                 if status_value != _TERMINAL_OK_STATUS:
                     return InvoiceResult(
                         session_id=session_id,
@@ -217,25 +304,11 @@ class BrowserUseBillingAdapter(BillingProviderPort):
                         ),
                     )
 
-                output = getattr(run, "output", None)
-                if output is None:
-                    logger.error(
-                        "El run %s de BrowserUse terminó sin salida estructurada.",
-                        session_id,
-                    )
+                result = self._result_from_run(run, session_id)
+                if not result.facturado:
                     return InvoiceFiles()
 
-                try:
-                    result = ResultadoFacturacion.model_validate(output)
-                except Exception as exc:  # noqa: BLE001 - salida inválida
-                    logger.error(
-                        "Salida estructurada inválida de BrowserUse para %s: %s",
-                        session_id,
-                        exc,
-                    )
-                    return InvoiceFiles()
-
-                workspace_id = getattr(run, "workspace_id", None)
+                workspace_id = run.workspace_id
                 if not workspace_id:
                     return InvoiceFiles()
 
@@ -256,8 +329,8 @@ class BrowserUseBillingAdapter(BillingProviderPort):
                         )
 
                 return InvoiceFiles(
-                    xml_url=getattr(xml_file, "url", None) if xml_file else None,
-                    pdf_url=getattr(pdf_file, "url", None) if pdf_file else None,
+                    xml_url=xml_file.url if xml_file else None,
+                    pdf_url=pdf_file.url if pdf_file else None,
                 )
         except BillingProviderError:
             raise
@@ -275,9 +348,7 @@ class BrowserUseBillingAdapter(BillingProviderPort):
 
     async def download_invoice_file(self, url: str) -> tuple[bytes, str]:
         try:
-            async with httpx.AsyncClient(
-                timeout=60.0, follow_redirects=True
-            ) as http:
+            async with httpx.AsyncClient(timeout=60.0, follow_redirects=True) as http:
                 response = await http.get(url)
                 response.raise_for_status()
                 data = response.content
@@ -293,16 +364,14 @@ class BrowserUseBillingAdapter(BillingProviderPort):
                 error_code="INVOICE_FILE_DOWNLOAD_ERROR",
             ) from exc
 
-        content_type = response.headers.get(
-            "Content-Type", "application/octet-stream"
-        )
+        content_type = response.headers.get("Content-Type", "application/octet-stream")
         return data, content_type
 
     # ------------------------------------------------------------------
     # Private helpers
     # ------------------------------------------------------------------
 
-    def _create_client(self) -> Any:
+    def _create_client(self) -> Any | AsyncBrowserUse:
         if self._client_factory is not None:
             return self._client_factory(self._api_key)
         if not self._api_key:
@@ -310,26 +379,40 @@ class BrowserUseBillingAdapter(BillingProviderPort):
                 "Falta configurar BROWSER_USE_API_KEY para usar Browser Use.",
                 error_code="BILLING_AUTH_ERROR",
             )
-        from browser_use_sdk.v4 import AsyncBrowserUse
 
         return AsyncBrowserUse(api_key=self._api_key, base_url=self._base_url)
 
     @staticmethod
-    def _external_id_from_run(run: Any) -> str | None:
-        metadata = getattr(run, "metadata", None)
+    def _external_id_from_run(run: RunSummary | Any) -> str | None:
+        metadata: dict[str, str] | None = run.metadata
         if isinstance(metadata, dict):
             return _str_or_none(metadata.get("external_id"))
         return None
 
+    @staticmethod
+    def _result_from_run(run: RunSummary, session_id: str) -> ResultadoFacturacion:
+        try:
+            return ResultadoFacturacion.model_validate(run.output)
+        except ValidationError as exc:  # type: ignore
+            logger.error(
+                "Salida estructurada inválida de BrowserUse para el run %s: %s",
+                session_id,
+                exc,
+                exc_info=True,
+            )
+            raise BillingProviderError(
+                "BrowserUse devolvió una salida estructurada inválida.",
+                error_code="BROWSER_INVALID_OUTPUT",
+            ) from exc
+
     async def _upload_file(
         self,
-        client: Any,
-        workspace_id: str,
+        client: Any | AsyncBrowserUse,
+        workspace_id: str | uuid.UUID,
         filename: str,
         data: bytes,
         mime_type: str,
-    ) -> Any:
-        from browser_use_sdk.v4 import WorkspaceFileUploadItem
+    ) -> WorkspaceFileUploadResponseItem | Any:
 
         items = [
             WorkspaceFileUploadItem(
@@ -356,8 +439,10 @@ class BrowserUseBillingAdapter(BillingProviderPort):
 
     @staticmethod
     async def _list_workspace_files(
-        client: Any, workspace_id: str, prefix: str | None = None
-    ) -> list[Any]:
+        client: AsyncBrowserUse,
+        workspace_id: str | uuid.UUID,
+        prefix: str | None = None,
+    ) -> list[WorkspaceFileInfo]:
         try:
             listing = await client.workspaces.files(
                 workspace_id,
@@ -371,26 +456,26 @@ class BrowserUseBillingAdapter(BillingProviderPort):
                 exc,
             )
             return []
-        return list(getattr(listing, "files", None) or [])
+        return list(listing.files or [])
 
     @staticmethod
     def _resolve_file(
-        files: list[Any], reported_path: str | None, suffix: str
-    ) -> Any | None:
+        files: list[WorkspaceFileInfo], reported_path: str | None, suffix: str
+    ) -> WorkspaceFileInfo | None:
         if reported_path:
             target = reported_path.strip()
             relative_target = target.removeprefix("./")
             for file_info in files:
-                path = str(getattr(file_info, "path", "") or "")
+                path = str(file_info.path or "")
                 if (
                     path == target
                     or path.removeprefix("./") == relative_target
                     or path.endswith(relative_target)
-                ) and getattr(file_info, "url", None):
+                ) and file_info.url:
                     return file_info
         for file_info in files:
-            path = str(getattr(file_info, "path", "") or "").lower()
-            if path.endswith(suffix) and getattr(file_info, "url", None):
+            path = str(file_info.path or "").lower()
+            if path.endswith(suffix) and file_info.url:
                 return file_info
         return None
 
@@ -415,7 +500,7 @@ class BrowserUseBillingAdapter(BillingProviderPort):
         try:
             import puremagic
 
-            mime_type = puremagic.from_string(data, mime=True)
+            mime_type = str(puremagic.from_string(string=data, mime=True))  # type: ignore
             if mime_type:
                 extension = mimetypes.guess_extension(mime_type) or ".jpg"
                 return mime_type, extension

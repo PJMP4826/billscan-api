@@ -40,6 +40,14 @@ class BillingInsufficientBalanceError(BillingProviderError):
     default_title = "Payment Required"
 
 
+class BillingSpendLimitError(BillingProviderError):
+    """Account reached its configured spending limit."""
+
+    http_status = 402
+    default_error_code = "BILLING_SPEND_LIMIT_EXCEEDED"
+    default_title = "Payment Required"
+
+
 class BillingFilesNotReadyError(BillingProviderError):
     """Files requested before the invoice reached COMPLETED status."""
 
