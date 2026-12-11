@@ -122,6 +122,7 @@ class ReceiptBillingDetailRepository(ReceiptBillingDetailRepositoryPort):
                 uso_cfdi,
                 regimen_code,
                 facturagpt_session_id,
+                provider_session_id,
                 billing_status,
                 billing_error_code,
                 billing_error_message,
@@ -172,6 +173,7 @@ class ReceiptBillingDetailRepository(ReceiptBillingDetailRepositoryPort):
         billing_error_message: str | None = None,
         cfdi_content: dict[str, Any] | None = None,
         completed_at: str | datetime | None = None,
+        provider_session_id: str | None = None,
     ) -> None:
         """Actualiza el estado de facturación, típicamente desde un
         webhook de FacturaGPT (PENDING, PROCESSING, COMPLETED, FAILED,
@@ -196,6 +198,7 @@ class ReceiptBillingDetailRepository(ReceiptBillingDetailRepositoryPort):
             UPDATE receipt_billing_details
             SET billing_status = :billing_status,
                 facturagpt_session_id = COALESCE(:facturagpt_session_id, facturagpt_session_id),
+                provider_session_id = COALESCE(:provider_session_id, provider_session_id),
                 billing_error_code = :billing_error_code,
                 billing_error_message = :billing_error_message,
                 cfdi_summary = COALESCE(CAST(:cfdi_summary AS JSONB), cfdi_summary),
@@ -210,6 +213,7 @@ class ReceiptBillingDetailRepository(ReceiptBillingDetailRepositoryPort):
                 "receipt_id": receipt_id,
                 "billing_status": billing_status,
                 "facturagpt_session_id": facturagpt_session_id,
+                "provider_session_id": provider_session_id,
                 "billing_error_code": billing_error_code,
                 "billing_error_message": billing_error_message,
                 "cfdi_summary": cfdi_summary_json,
@@ -228,6 +232,29 @@ class ReceiptBillingDetailRepository(ReceiptBillingDetailRepositoryPort):
             receipt_id,
             billing_status,
         )
+
+    async def find_processing_provider_sessions(
+        self, older_than: datetime, limit: int
+    ) -> list[dict[str, Any]]:
+        """Timbrajes en PROCESSING con `provider_session_id` y `updated_at`
+        anterior a `older_than`. Usado por el loop de reconciliación."""
+        sql = """
+            SELECT
+                receipt_id,
+                provider_session_id,
+                billing_status,
+                updated_at
+            FROM receipt_billing_details
+            WHERE billing_status = 'PROCESSING'
+              AND provider_session_id IS NOT NULL
+              AND updated_at < :older_than
+            ORDER BY updated_at ASC
+            LIMIT :limit;
+        """
+        rows = await self._db_manager.execute_sql_query_fetch_all(
+            sql, {"older_than": older_than, "limit": limit}
+        )
+        return list(rows or [])
 
     async def delete_by_receipt_id(self, receipt_id: int) -> None:
         sql = """
