@@ -134,12 +134,23 @@ def get_user_regimens_use_case():
     )
 
 
+def _get_billing_provider():
+    """Selecciona el adapter de facturación según `settings.billing_provider`."""
+    from src.bootstraps.services.infrastructure_bootstrap_services import (
+        get_browser_use_billing_adapter,
+        get_facturagpt_billing_adapter,
+    )
+
+    if settings.billing_provider == "browser_use":
+        return get_browser_use_billing_adapter()
+    return get_facturagpt_billing_adapter()
+
+
 def get_initiate_billing_use_case():
     from src.application.use_cases.initiate_billing_use_case import (
         InitiateBillingUseCase,
     )
     from src.bootstraps.services.infrastructure_bootstrap_services import (
-        get_facturagpt_billing_adapter,
         get_fernet_encryptor,
         get_cloudflare_r2_file_storage_adapter,
         get_rfc_fingerprint,
@@ -156,7 +167,7 @@ def get_initiate_billing_use_case():
     )
 
     return InitiateBillingUseCase(
-        billing_provider=get_facturagpt_billing_adapter(),
+        billing_provider=_get_billing_provider(),
         billing_detail_repository=get_receipt_billing_detail_repository(),
         receipt_image_repository_port=get_receipt_image_repository(),
         fiscal_info_repository_port=get_fiscal_info_repository(),
@@ -300,6 +311,38 @@ def get_process_facturagpt_webhook_use_case():
         invoice_quota_repository=get_invoice_quota_repository(),
         push_notificator=get_expo_push_adapter(),
         push_token_repository=get_push_token_repository(),
+    )
+
+
+def get_process_browser_use_billing_result_use_case():
+    """Use case worker (sin BackgroundTasks) que finaliza timbrados de Browser
+    Use por polling. Lo invoca el loop de reconciliación del lifespan."""
+    from src.application.use_cases.process_browser_use_billing_result_use_case import (
+        ProcessBrowserUseBillingResultUseCase,
+    )
+    from src.bootstraps.services.infrastructure_bootstrap_services import (
+        get_browser_use_billing_adapter,
+        get_cloudflare_r2_file_storage_adapter,
+        get_expo_push_adapter,
+    )
+    from .repositories.repositories_bootstrap import (
+        get_receipt_repository,
+        get_receipt_billing_detail_repository,
+        get_billing_file_repository,
+        get_invoice_quota_repository,
+        get_push_token_repository,
+    )
+
+    return ProcessBrowserUseBillingResultUseCase(
+        billing_provider=get_browser_use_billing_adapter(),
+        receipt_repository=get_receipt_repository(),
+        billing_detail_repository=get_receipt_billing_detail_repository(),
+        billing_file_repository=get_billing_file_repository(),
+        file_storage=get_cloudflare_r2_file_storage_adapter(),
+        invoice_quota_repository=get_invoice_quota_repository(),
+        push_notificator=get_expo_push_adapter(),
+        push_token_repository=get_push_token_repository(),
+        run_timeout_seconds=settings.browser_use_timeout_seconds,
     )
 
 

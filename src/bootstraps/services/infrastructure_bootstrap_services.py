@@ -2,6 +2,7 @@ from src.config.settings import settings
 from fastapi import BackgroundTasks
 
 _facturagpt_billing_adapter_instance = None
+_browser_use_billing_adapter_instance = None
 _facturagpt_webhook_handler_instance = None
 _token_verifier_adapter_instance = None
 _expo_push_adapter_instance = None
@@ -106,6 +107,36 @@ def get_facturagpt_billing_adapter():
             base_url=settings.facturagpt_base_url,
         )
     return _facturagpt_billing_adapter_instance
+
+
+def get_browser_use_billing_adapter():
+    """Adapter de facturación basado en Browser Use Cloud (singleton).
+
+    Usa el cliente R2 para persistir el XML/PDF que descarga el agente. La API
+    key se exige al construir el adapter, no en el boot, para no romper entornos
+    que todavía usan FacturaGPT.
+    """
+    global _browser_use_billing_adapter_instance
+    if _browser_use_billing_adapter_instance is None:
+        if not settings.browser_use_api_key:
+            raise RuntimeError(
+                "Falta configurar browser_use_api_key (BROWSER_USE_API_KEY) "
+                "para usar el adapter de Browser Use."
+            )
+        from src.infrastructure.adapters.billing_providers.browser_use_billing_adapter import (
+            BrowserUseBillingAdapter,
+        )
+
+        _browser_use_billing_adapter_instance = BrowserUseBillingAdapter(
+            api_key=settings.browser_use_api_key,
+            file_storage=get_cloudflare_r2_file_storage_adapter(),
+            model=settings.browser_use_model,
+            max_cost_usd=settings.browser_use_max_cost_usd,
+            timeout_seconds=settings.browser_use_timeout_seconds,
+            proxy_country_code=settings.browser_use_proxy_country_code,
+            keep_alive=settings.browser_use_keep_alive,
+        )
+    return _browser_use_billing_adapter_instance
 
 
 def get_facturagpt_webhook_handler():
