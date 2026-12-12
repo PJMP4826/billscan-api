@@ -12,7 +12,15 @@ from src.infrastructure.schemas.billing_data import BillingData
 class ReceiptData(BaseModel):
     merchant: MerchantData
     transaction: TransactionMetadata
-    items: List[LineItem]
+    items: List[LineItem] = Field(
+        ...,
+        description=(
+            "Un renglón de producto o cargo con precio = un LineItem. NO son items: encabezados "
+            "de sección o departamento, renglones de descuento o promoción (van en el discount del "
+            "producto al que pertenecen), SKUs impresos en su propio renglón, ni líneas de totales "
+            "o impuestos. SÍ son items los cargos con precio, como una bolsa o un servicio."
+        ),
+    )
     totals: TotalsAndTaxes
     payment: PaymentInfo
     billing: Optional[BillingData] = None

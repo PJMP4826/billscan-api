@@ -8,34 +8,46 @@ class TaxDetail(BaseModel):
     name: str = Field(
         ...,
         description=(
-            "Nombre del impuesto. En México: 'IVA', 'I.V.A.', 'IVA Trasladado', "
-            "'Impuesto al Valor Agregado', 'IEPS' (Impuesto Especial), "
-            "'IVA 16%', 'IVA 8%' (frontera norte), 'IVA 0%' (exento). "
-            "Suele aparecer en el desglose del ticket o al pie en la sección de impuestos."
+            "Nombre del impuesto como lo rotula el renglón del desglose: 'IVA', 'IEPS', 'ISH', "
+            "'Impuesto estatal', etc. Un renglón impreso = una entrada; no fusiones renglones "
+            "ni agregues los que el ticket no imprime."
         ),
     )
     rate: Optional[Decimal] = Field(
         None,
         description=(
-            "Porcentaje del impuesto. En México: 16.0 (tasa general), "
-            "8.0 (frontera norte), 0.0 (exento). "
-            "El IEPS varía según el producto (gasolina, alcohol, etc.). "
-            "Suele aparecer entre paréntesis: 'IVA (16%) $12.34'."
+            "Porcentaje como número (16.0, 8.0, 0.0, 26.5), normalmente junto al nombre ('IVA 16%'). "
+            "Null si el impuesto es de cuota fija (por litro o por unidad) o no hay tasa impresa."
         ),
     )
     amount: Decimal = Field(
         ...,
         description=(
-            "Monto del impuesto en pesos mexicanos. "
-            "En México suele aparecer como '$12.34' en la sección de "
-            "'DESGLOSE DE IMPUESTOS' o 'IMPUESTOS TRASLADADOS': "
-            "al pie del ticket. En algunos tickets el IVA se desglosa "
-            "al final, no por producto. Si el ticket no desglosa impuestos, "
-            "usa amount=0 y rate=0."
+            "Impuesto efectivamente cobrado en ese renglón, en pesos, tal como está impreso. "
+            "NUNCA una base gravable: si el renglón es de tasa 0% o exento y trae una cifra, esa "
+            "cifra casi siempre es la base de esas líneas; va en taxable_base y amount=0. "
+            "No recalcules ni repartas por producto: un renglón puede acumular el impuesto de "
+            "líneas con distinta letra o clave."
+        ),
+    )
+    taxable_base: Optional[Decimal] = Field(
+        None,
+        description=(
+            "Base gravable, solo si el ticket la imprime explícitamente en ese renglón "
+            "(ej. 'IVA 0%  80.00' donde 80.00 es la base y no hay monto de impuesto). "
+            "Si el renglón solo trae el monto del impuesto, null. No la calcules."
+        ),
+    )
+    tax_group_code: Optional[str] = Field(
+        None,
+        description=(
+            "Letra o clave que acompaña al renglón del desglose y que se repite en las líneas de "
+            "producto a las que aplica (ej. 'A', 'B'). Su significado cambia por comercio: "
+            "cópiala, no la interpretes. Null si el ticket no usa letras o claves."
         ),
     )
 
-    @field_validator('rate', 'amount', mode='before')
+    @field_validator("rate", "amount", "taxable_base", mode="before")
     @classmethod
     def parse_money_fields(cls, v: Any) -> Any:
         return clean_decimal(v)

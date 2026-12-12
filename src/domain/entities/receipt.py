@@ -8,6 +8,9 @@ from src.domain.value_objects.totals_and_taxes import TotalsAndTaxes
 from src.domain.value_objects.payment_info import PaymentInfo
 from src.domain.value_objects.billing_data import BillingData
 
+# Tolerancia de redondeo para los chequeos blandos de conciliación.
+_RECONCILIATION_TOLERANCE = Decimal("0.02")
+
 
 @dataclass
 class Receipt:
@@ -17,7 +20,7 @@ class Receipt:
     propia (receipt_id) y puede mutar su estado a lo largo del ciclo de vida.
     """
 
-    receipt_uuid: str # UUID generado por la app, identidad de dominio (NO es el BIGSERIAL id de la tabla)
+    receipt_uuid: str  # UUID generado por la app, identidad de dominio (NO es el BIGSERIAL id de la tabla)
     merchant: MerchantData
     transaction: TransactionMetadata
     items: list[LineItem]
@@ -62,6 +65,42 @@ class Receipt:
         """Calcula el subtotal a partir del total_price de cada ítem."""
         return sum((i.total_price for i in self.items), Decimal("0.00"))
 
+    def reconciliation_warnings(self) -> list[str]:
+        """Chequeos BLANDOS: no lanzan excepción.
+
+        Dependen de convenciones que varían por comercio (total de línea bruto o
+        neto, subtotal antes o después de descuentos...). Úsalos para marcar un
+        ticket como `needs_review`, no para rechazarlo ni gastar otro intento de OCR.
+        """
+        tol = _RECONCILIATION_TOLERANCE
+        warnings: list[str] = []
+
+        subtotal = self.totals.subtotal
+        if subtotal is not None:
+            diff = self.subtotal_from_items() - subtotal
+            if abs(diff) > tol:
+                warnings.append(
+                    f"Sum of line totals ({self.subtotal_from_items()}) differs from "
+                    f"printed subtotal ({subtotal}) by {diff}."
+                )
+
+        line_discounts = sum(
+            ((i.discount or Decimal("0.00")) for i in self.items), Decimal("0.00")
+        )
+        total_discount = self.totals.total_discount or Decimal("0.00")
+        if line_discounts > total_discount + tol:
+            warnings.append(
+                f"Line discounts ({line_discounts}) exceed total_discount ({total_discount})."
+            )
+
+        for item in self.items:
+            gap = item.price_discrepancy()
+            if gap is not None and gap > tol:
+                warnings.append(
+                    f"'{item.description}': quantity x unit_price differs from total_price by {gap}."
+                )
+        return warnings
+
     def to_dict(self) -> dict[str, Any]:
         """Convierte la entidad y sus value objects anidados a un dict plano."""
-        return asdict(self) # type: ignore
+        return asdict(self)  # type: ignore
