@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from typing import Any
 
 from src.application.dtos.billing_customer_dto import BillingCustomerInfoDto
 from src.domain.enums.sat_payment_methods import SatPaymentMethodCode
@@ -25,3 +26,4 @@ class InvoiceRequestCommand:
     invoice_use: InvoiceUse = InvoiceUse.G03
     webhook_url: str | None = None
     test_mode: bool = False
+    metadata: dict[str, Any] | None = None

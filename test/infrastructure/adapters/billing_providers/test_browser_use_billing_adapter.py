@@ -186,6 +186,28 @@ def test_build_invoice_task_injects_fiscal_data():
     assert "Constancia de Situación Fiscal" not in task
 
 
+def test_build_invoice_task_adds_nonempty_metadata_with_line_breaks():
+    metadata = {"folio": "123", "fecha": "2026-12-11"}
+
+    task = build_invoice_task(_request(), metadata=metadata)
+
+    assert "5. REFERENCIAS" in task
+    assert "6. RESULTADO" in task
+    assert (
+        '<metadata>\n{\n  "folio": "123",\n  "fecha": "2026-12-11"\n}\n</metadata>'
+        in task
+    )
+
+
+@pytest.mark.parametrize("metadata", [None, {}])
+def test_build_invoice_task_omits_empty_metadata(metadata: dict[str, Any] | None):
+    task = build_invoice_task(_request(), metadata=metadata)
+
+    assert "REFERENCIAS" not in task
+    assert "5. RESULTADO" in task
+    assert "6. RESULTADO" not in task
+
+
 def test_build_invoice_task_requires_customer_info():
     with pytest.raises(BillingProviderError) as exc_info:
         build_invoice_task(_request(customer_info=None))

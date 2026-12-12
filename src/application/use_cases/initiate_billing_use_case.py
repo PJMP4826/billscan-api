@@ -173,6 +173,7 @@ class InitiateBillingUseCase:
                 invoice_use=InvoiceUse(effective_uso_cfdi),
                 customer_info=user_info,
                 test_mode=settings.facturagpt_test_mode,
+                metadata=receipt.to_dict()
             )
 
             logger.info(f"Iniciando timbrado externo para el receipt {receipt_id}...")
