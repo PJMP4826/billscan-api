@@ -5,6 +5,7 @@ from src.config.logger import logger
 from src.config.settings import settings
 from src.domain.enums.billing_status import BillingStatus
 from src.domain.enums.job_names import JobName
+from src.shared.errors.base_exception import BaseAppException
 from src.shared.errors.infrastructure_exceptions import InfrastructureException
 from src.domain.value_objects.billing_failure import BillingFailure
 from src.domain.errors.billing_error import (
@@ -189,7 +190,7 @@ class InitiateBillingUseCase:
             )
 
             logger.info(f"Receipt {receipt_id} enviado a servicio de facturacion")
-        except Exception as exc:
+        except BaseAppException as exc:
             if self._should_retry_storage_error(exc, storage_retry_count):
                 await self._schedule_storage_retry(
                     receipt_id=receipt_id,
@@ -234,7 +235,7 @@ class InitiateBillingUseCase:
         *,
         receipt_id: int,
         user_id: str,
-        exc: InfrastructureException,
+        exc: BaseAppException,
         storage_retry_count: int,
         response: object | None,
     ) -> None:
@@ -262,7 +263,7 @@ class InitiateBillingUseCase:
             ),
         )
 
-        payload = {
+        payload: dict[str, str | int] = {
             "receipt_id": receipt_id,
             "user_id": user_id,
             "storage_retry_count": attempt,
