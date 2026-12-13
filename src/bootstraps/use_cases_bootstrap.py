@@ -269,12 +269,14 @@ def get_receipt_detail_use_case():
     from .repositories.repositories_bootstrap import (
         get_receipt_repository,
         get_receipt_image_repository,
+        get_receipt_billing_detail_repository,
     )
 
     return GetReceiptDetailUseCase(
         file_storage=get_cloudflare_r2_file_storage_adapter(),
         receipt_repository=get_receipt_repository(),
         receipt_image_repository=get_receipt_image_repository(),
+        billing_detail_repository=get_receipt_billing_detail_repository(),
     )
 
 
