@@ -1,19 +1,6 @@
-from enum import Enum
-
 from pydantic import BaseModel, Field
 
-
-class CodigoMotivo(str, Enum):
-    """Categoría de fallo reportada por el agente de Browser Use."""
-
-    TICKET_VENCIDO = "ticket_vencido"
-    TICKET_YA_FACTURADO = "ticket_ya_facturado"
-    DATOS_NO_COINCIDEN = "datos_no_coinciden"
-    DATOS_FALTANTES = "datos_faltantes"
-    PORTAL_NO_DISPONIBLE = "portal_no_disponible"
-    CAPTCHA_NO_RESUELTO = "captcha_no_resuelto"
-    ERROR_PORTAL = "error_portal"
-    OTRO = "otro"
+from src.domain.enums.billing_failure_reason import BillingFailureReason
 
 
 class ResultadoFacturacion(BaseModel):
@@ -56,7 +43,7 @@ class ResultadoFacturacion(BaseModel):
             "Enlace directo de descarga del PDF, copiado literal; null si no aplica"
         ),
     )
-    codigo_motivo: CodigoMotivo | None = Field(
+    codigo_motivo: BillingFailureReason | None = Field(
         default=None, description="Categoría del fallo; null si se facturó"
     )
     motivo: str | None = Field(
