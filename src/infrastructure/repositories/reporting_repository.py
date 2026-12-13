@@ -88,18 +88,28 @@ class PostgresReportingRepository(ReportingRepositoryPort):
 
     async def get_receipt_count_summary(self, user_id: str) -> ReceiptCountSummary:
         sql = """
+            WITH unique_receipts AS (
+                SELECT DISTINCT ON (r.ticket_number)
+                    r.id,
+                    r.ticket_number,
+                    r.total,
+                    rbd.receipt_id,
+                    rbd.is_billable
+                FROM receipts r
+                LEFT JOIN receipt_billing_details rbd
+                    ON rbd.receipt_id = r.id
+                WHERE r.user_id = :user_id
+                ORDER BY r.ticket_number, rbd.is_billable DESC NULLS LAST
+            )
             SELECT
                 COUNT(*) AS total,
-                COUNT(*) FILTER (WHERE rbd.is_billable = TRUE) AS billable,
+                COUNT(*) FILTER (WHERE is_billable = TRUE) AS billable,
                 COUNT(*) FILTER (
-                    WHERE rbd.receipt_id IS NULL
-                       OR rbd.is_billable = FALSE
+                    WHERE receipt_id IS NULL
+                    OR is_billable = FALSE
                 ) AS non_billable,
-                COALESCE(SUM(r.total), 0) AS total_spent
-            FROM receipts r
-            LEFT JOIN receipt_billing_details rbd
-                   ON rbd.receipt_id = r.id
-            WHERE r.user_id = :user_id;
+                COALESCE(SUM(total), 0) AS total_spent
+            FROM unique_receipts;
         """
         row = await self._db_manager.execute_sql_query_fetch_first(
             sql, {"user_id": user_id}
