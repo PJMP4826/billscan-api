@@ -9,6 +9,7 @@ from src.application.dtos.invoice_result_dto import InvoiceResult
 from src.application.dtos.invoice_files_dto import InvoiceFiles
 from src.application.dtos.cfdi_summary_dto import CfdiSummary
 from src.application.dtos.delivery_method_dto import DeliveryMethod
+from src.domain.enums.billing_failure_reason import BillingFailureReason
 from src.domain.enums.billing_status import BillingStatus
 
 from src.domain.ports.billing_webhook_handler_port import BillingWebhookHandlerPort
@@ -17,6 +18,14 @@ from src.infrastructure.schemas.factura_gpt_schemas.facturagpt_webhook_event imp
     FacturaGPTWebhookEvent,
 )
 from src.domain.enums.billing_webhook_event_type import BillingWebHookEventType
+
+
+# `reason_code` de FacturaGPT que representan un rechazo de negocio y deben
+# mostrarse al usuario. Los códigos que no estén aquí se guardan tal cual y el
+# dominio los oculta (no son miembros de BillingFailureReason).
+_FACTURAGPT_FAILURE_REASONS: dict[str, BillingFailureReason] = {
+    "INVALID_RFC": BillingFailureReason.DATA_MISMATCH,
+}
 
 
 class FacturaGPTWebhookHandler(BillingWebhookHandlerPort):
@@ -110,7 +119,7 @@ class FacturaGPTWebhookHandler(BillingWebhookHandlerPort):
                         message=dm.message,
                     )
             case BillingWebHookEventType.FAILED:
-                error_code = event.reason_code
+                error_code = self._map_failure_reason(event.reason_code)
                 error_msg = event.reason_message
             case BillingWebHookEventType.BATCH_COMPLETE:
                 logger.warning(
@@ -138,3 +147,29 @@ class FacturaGPTWebhookHandler(BillingWebhookHandlerPort):
             error_code=error_code,
             error_message=error_msg,
         )
+
+    @staticmethod
+    def _map_failure_reason(raw_code: str | None) -> str | None:
+        """Traduce un `reason_code` de FacturaGPT a un motivo de negocio.
+
+        Los códigos desconocidos se conservan crudos para no exponer por
+        accidente mensajes de infraestructura al usuario; el dominio los
+        filtra porque no pertenecen a `BillingFailureReason`.
+        """
+        if not raw_code:
+            logger.info(
+                "Webhook FacturaGPT FAILED sin reason_code; mensaje no mostrable."
+            )
+            return None
+
+        reason = _FACTURAGPT_FAILURE_REASONS.get(
+            raw_code.strip().upper()
+        ) or BillingFailureReason.from_code(raw_code)
+        if reason is None:
+            logger.info(
+                "reason_code de FacturaGPT sin mapeo de negocio (%s); "
+                "no se expondrá al usuario.",
+                raw_code,
+            )
+            return raw_code
+        return reason.value
