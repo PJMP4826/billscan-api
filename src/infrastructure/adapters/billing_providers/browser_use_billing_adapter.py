@@ -40,6 +40,7 @@ from src.application.commands.invoice_request_command import InvoiceRequestComma
 from src.application.dtos.invoice_files_dto import InvoiceFiles
 from src.application.dtos.invoice_result_dto import InvoiceResult
 from src.config.logger import logger
+from src.domain.enums.billing_failure_reason import BillingFailureReason
 from src.domain.enums.billing_status import BillingStatus
 from src.domain.ports.billing_provider import BillingProviderPort
 from src.domain.ports.file_storage_port import FileStoragePort
@@ -271,19 +272,17 @@ class BrowserUseBillingAdapter(BillingProviderPort):
             )
 
         message = (
-            result.motivo or result.mensaje_portal or "El portal no timbró el CFDI."
+            f"Motivo: \n {result.motivo or "Sin motivo especificado"}\n"
+            f"Mensaje del portal: {result.mensaje_portal or "El portal no timbró el CFDI."}"
         )
         if result.reintentable:
             message = f"{message} (reintentable)"
+        reason = result.codigo_motivo or BillingFailureReason.NOT_INVOICED
         return InvoiceResult(
             session_id=session_id,
             external_id=external_id,
             status=BillingStatus.FAILED,
-            error_code=(
-                result.codigo_motivo.value.upper()
-                if result.codigo_motivo is not None
-                else "BROWSER_NOT_INVOICED"
-            ),
+            error_code=reason.value,
             error_message=str(message)[:500],
         )
 
