@@ -16,8 +16,16 @@ class ReceiptDetailDto:
 
     receipt: Receipt
     file_url: str
+    billing_status: str | None = None
+    billing_error_message: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         data = json_safe(self.receipt.to_dict())
-        data.update({"file_url": self.file_url})
+        data.update(
+            {
+                "file_url": self.file_url,
+                "billing_status": self.billing_status,
+                "billing_error_message": self.billing_error_message,
+            }
+        )
         return data
