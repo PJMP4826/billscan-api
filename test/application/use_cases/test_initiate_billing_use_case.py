@@ -13,6 +13,7 @@ from src.domain.entities.receipt import Receipt
 from src.domain.enums.billing_status import BillingStatus
 from src.domain.enums.job_names import JobName
 from src.shared.errors.infrastructure_exceptions import InfrastructureException
+from src.shared.errors.billing_exceptions import BillingProviderError
 from src.domain.enums.invoice_use import InvoiceUse
 from src.domain.errors.billing_error import InvoiceQuotaExceededError
 from src.domain.enums.sat_payment_methods import (
@@ -265,7 +266,7 @@ def test_marks_billing_as_failed_when_provider_raises():
     detail_repository = _FakeBillingDetailRepository(
         detail={"receipt_id": _RECEIPT_ID, "uso_cfdi": "D01", "regimen_code": "612"}
     )
-    provider = _FakeBillingProvider(error=RuntimeError("boom"))
+    provider = _FakeBillingProvider(error=BillingProviderError("boom"))
     use_case, _ = _build_use_case(detail_repository, provider)
 
     asyncio.run(
@@ -308,7 +309,7 @@ def test_marks_quota_exceeded_and_skips_provider_when_limit_reached():
 def test_releases_reserved_quota_when_provider_fails():
     detail_repository = _FakeBillingDetailRepository()
     quota_repository = _FakeInvoiceQuotaRepository(allow=True)
-    provider = _FakeBillingProvider(error=RuntimeError("boom"))
+    provider = _FakeBillingProvider(error=BillingProviderError("boom"))
     use_case, _ = _build_use_case(
         detail_repository,
         provider,

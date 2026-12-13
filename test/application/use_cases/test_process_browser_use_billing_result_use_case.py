@@ -197,7 +197,7 @@ def test_applies_failed_and_releases_quota():
         status_result=InvoiceResult(
             session_id=_SESSION_ID,
             status=BillingStatus.FAILED,
-            error_code="ticket_vencido",
+            error_code="RECEIPT_EXPIRED",
             error_message="El ticket está vencido.",
         )
     )
@@ -207,7 +207,7 @@ def test_applies_failed_and_releases_quota():
 
     update = detail_repository.status_updates[0]
     assert update["billing_status"] == BillingStatus.FAILED.value
-    assert update["billing_error_code"] == "ticket_vencido"
+    assert update["billing_error_code"] == "RECEIPT_EXPIRED"
     assert quota.released == [_RECEIPT_ID]
 
 

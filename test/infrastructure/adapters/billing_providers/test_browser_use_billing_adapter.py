@@ -189,7 +189,7 @@ def test_build_invoice_task_injects_fiscal_data():
 def test_build_invoice_task_adds_nonempty_metadata_with_line_breaks():
     metadata = {"folio": "123", "fecha": "2026-12-11"}
 
-    task = build_invoice_task(_request(), metadata=metadata)
+    task = build_invoice_task(_request(metadata=metadata))
 
     assert "5. REFERENCIAS" in task
     assert "6. RESULTADO" in task
@@ -201,7 +201,7 @@ def test_build_invoice_task_adds_nonempty_metadata_with_line_breaks():
 
 @pytest.mark.parametrize("metadata", [None, {}])
 def test_build_invoice_task_omits_empty_metadata(metadata: dict[str, Any] | None):
-    task = build_invoice_task(_request(), metadata=metadata)
+    task = build_invoice_task(_request(metadata=metadata))
 
     assert "REFERENCIAS" not in task
     assert "5. RESULTADO" in task
@@ -326,7 +326,7 @@ def test_get_invoice_status_maps_completed_not_invoiced_to_failed(monkeypatch):
             status="completed",
             output={
                 "facturado": False,
-                "codigo_motivo": "ticket_vencido",
+                "codigo_motivo": "RECEIPT_EXPIRED",
                 "motivo": "El ticket ya venció",
                 "reintentable": False,
             },
@@ -338,8 +338,23 @@ def test_get_invoice_status_maps_completed_not_invoiced_to_failed(monkeypatch):
     result = asyncio.run(adapter.get_invoice_status("run-1"))
 
     assert result.status is BillingStatus.FAILED
-    assert result.error_code == "TICKET_VENCIDO"
-    assert result.error_message == "El ticket ya venció"
+    assert result.error_code == "RECEIPT_EXPIRED"
+    assert "El ticket ya venció" in result.error_message
+
+
+def test_get_invoice_status_not_invoiced_without_reason_uses_not_invoiced(
+    monkeypatch,
+):
+    client = _FakeClient(
+        run=_run(status="completed", output={"facturado": False}),
+        files=[],
+    )
+    adapter, _ = _build_adapter(monkeypatch, client)
+
+    result = asyncio.run(adapter.get_invoice_status("run-1"))
+
+    assert result.status is BillingStatus.FAILED
+    assert result.error_code == "NOT_INVOICED"
 
 
 def test_get_invoice_status_completed_invalid_output_maps_to_failed(monkeypatch):
