@@ -1,0 +1,158 @@
+# BillScan API — producción (VPS + Docker Compose).
+# Se usa desde /opt/billscan en el VPS. La imagen NUNCA se construye aquí:
+# viene de GHCR (ghcr.io/pjmp4826/billscan-api:${IMAGE_TAG}).
+# Solo Caddy publica puertos (80/443). App y Postgres solo en red interna.
+# Postgres NO recibe el env_file de la app: solo POSTGRES_USER/PASSWORD/DB.
+# Presupuesto RAM (2 GB): SO+Docker ~450 MB (fuera de Compose),
+#   postgres <= 450 MB, app <= 700 MB, caddy <= 64 MB. Suma Compose: 1214 MB.
+# Validado con `docker compose config` en un entorno con Docker (ver DEPLOY.md);
+# en este entorno de agente no había Docker, así que la primera validación
+# real es el primer despliegue manual (DEPLOY.md §5).
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  caddy:
+    image: caddy:2.11.9-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:?DOMAIN es obligatorio en .env}
+      ACME_EMAIL: ${ACME_EMAIL:?ACME_EMAIL es obligatorio en .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      app:
+        condition: service_healthy
+    networks:
+      - web
+    mem_limit: 64m
+    cpus: 0.25
+    restart: unless-stopped
+    logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m
+    healthcheck:
+      # Admin API local de Caddy (puerto 2019, solo dentro del contenedor).
+      # No depende del dominio ni de que la app responda.
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 30s
+      timeout: 5s
+      start-period: 10s
+      retries: 3
+
+  app:
+    image: ghcr.io/pjmp4826/billscan-api:${IMAGE_TAG:-latest}
+    expose:
+      - "8000"
+    env_file:
+      - .env
+    environment:
+      # La app lee DB_* desde .env; estas dos solo documentan el modo prod.
+      # RUN_MIGRATIONS ya no se usa: las migraciones las corre `migrate`.
+      DEBUG_MODE: "false"
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    networks:
+      - web
+      - db
+    mem_limit: 700m
+    mem_reservation: 256m
+    cpus: 0.8
+    stop_grace_period: 35s
+    restart: unless-stopped
+    logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      # /tmp es donde tempfile escribe los CSF (billing_customer_info_extractor).
+      - /tmp:rw,noexec,nosuid,nodev,size=256m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      start-period: 60s
+      retries: 3
+
+  migrate:
+    # One-shot: corre `alembic upgrade head` una sola vez y sale.
+    # La app no arranca hasta que termina con éxito (depends_on arriba).
+    # No tiene restart: si la migración falla, `up --wait` falla y el
+    # despliegue se detiene antes de tocar la app en ejecución.
+    image: ghcr.io/pjmp4826/billscan-api:${IMAGE_TAG:-latest}
+    command: ["alembic", "upgrade", "head"]
+    env_file:
+      - .env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - db
+    mem_limit: 256m
+    cpus: 0.5
+    restart: "no"
+    logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
+
+  postgres:
+    image: postgres:16.16-alpine
+    # Intencionadamente SIN env_file: este contenedor solo ve estas 3 vars.
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER es obligatorio en .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD es obligatorio en .env}
+      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB es obligatorio en .env}
+    command: >
+      postgres
+      -c shared_buffers=128MB
+      -c effective_cache_size=384MB
+      -c work_mem=4MB
+      -c maintenance_work_mem=32MB
+      -c max_connections=30
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - db
+    mem_limit: 450m
+    mem_reservation: 128m
+    cpus: 0.5
+    restart: unless-stopped
+    logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=32m
+      - /var/run/postgresql:rw,noexec,nosuid,nodev,size=16m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  postgres_data:
+  caddy_data:
+  caddy_config:
+
+networks:
+  # web: Caddy <-> app. db: app/migrate <-> postgres.
+  # No se marca `internal: true` en ninguna: app y Caddy necesitan salida
+  # a Internet (Gemini, FacturaGPT, R2, Clerk, Expo, Let's Encrypt).
+  # El aislamiento es que nadie salvo Caddy publica puertos.
+  web:
+  db:

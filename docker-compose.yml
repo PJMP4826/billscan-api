@@ -1,17 +1,33 @@
+# Desarrollo local. NO es el compose de producción (ver deploy/).
+# Cambios respecto al anterior:
+# - Puertos solo en 127.0.0.1: antes 8000 y 5678 estaban en 0.0.0.0.
+# - Sin puerto 5678 (debugpy) por defecto: exponerlo, aunque sea en
+#   localhost, es un depurador sin auth. Si lo necesitas un día, añade
+#   temporalmente `- "127.0.0.1:5678:5678"` y quítalo después.
+# - La app espera a que Postgres esté sano (depends_on: service_healthy).
+# - Postgres también solo en 127.0.0.1 y restart: unless-stopped (antes: always).
+# La app en dev arranca con entrypoint.sh -> run.py (reload según DEBUG_MODE
+# y migraciones según RUN_MIGRATIONS). En prod el Dockerfile arranca uvicorn
+# directo y las migraciones las corre el servicio `migrate`.
 services:
   app:
     build: .
+    command: ./entrypoint.sh
     env_file:
       - .env
     ports:
-      - "${PORT_SERVER:-8000}:${PORT_SERVER:-8000}"
-      - "5678:5678"
+      - "127.0.0.1:${PORT_SERVER:-8000}:${PORT_SERVER:-8000}"
+      # Descomentar solo para depurar en local, nunca en red compartida:
+      # - "127.0.0.1:5678:5678"
     volumes:
       - .:/code
+    depends_on:
+      postgres:
+        condition: service_healthy
     restart: unless-stopped
 
   postgres:
-    image: postgres:16-alpine
+    image: postgres:16.16-alpine
     env_file:
       - .env
     environment:
@@ -19,10 +35,10 @@ services:
       POSTGRES_PASSWORD: ${DB_PASSWORD}
       POSTGRES_DB: ${DB_NAME}
     ports:
-      - "${DB_PORT:-5432}:5432"
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
-    restart: always
+    restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]
       interval: 5s
