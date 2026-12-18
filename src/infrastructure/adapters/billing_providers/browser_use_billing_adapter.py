@@ -9,6 +9,8 @@ Cloud. Browser Use no tiene webhooks, así que el adapter es de tipo
   inmediatamente `PROCESSING` con el `run_id` como `session_id`.
 - `get_invoice_status` consulta el estado del run sin bloquear.
 - `get_invoice_files` resuelve las URLs firmadas del XML/PDF del workspace.
+- `cancel_invoice` cancela un run que excedió su deadline y detiene sus
+  browsers remanentes (best-effort).
 
 El loop de reconciliación (ver `app_lifecycle`) consume `get_invoice_status`
 periódicamente y, al completarse, descarga y persiste la factura.
@@ -28,6 +30,7 @@ from pydantic import ValidationError
 from browser_use_sdk.v4 import (  # type: ignore
     APIKeySpendLimitError,
     AsyncBrowserUse,
+    BrowserSessionStatus,
     BrowserUseError,
     CredentialNotSupportedError,
     WorkspaceFileInfo,
@@ -42,7 +45,9 @@ from src.application.dtos.invoice_result_dto import InvoiceResult
 from src.config.logger import logger
 from src.domain.enums.billing_failure_reason import BillingFailureReason
 from src.domain.enums.billing_status import BillingStatus
-from src.domain.ports.billing_provider import BillingProviderPort
+from src.domain.ports.cancellable_billing_provider import (
+    CancellableBillingProviderPort,
+)
 from src.domain.ports.file_storage_port import FileStoragePort
 from src.infrastructure.schemas.browser_use_schemas.browser_use_invoice_result import (
     ResultadoFacturacion,
@@ -69,6 +74,10 @@ _TERMINAL_FAILED_STATUSES: set[str] = {
     RunStatus.failed.value,
     RunStatus.cancelled.value,
 }
+_TERMINAL_RUN_STATUSES: set[str] = {
+    _TERMINAL_OK_STATUS,
+    *_TERMINAL_FAILED_STATUSES,
+}
 
 
 def _safe_filename(value: str | None, fallback: str) -> str:
@@ -86,7 +95,7 @@ def _str_or_none(value: Any) -> str | None:
     return text or None
 
 
-class BrowserUseBillingAdapter(BillingProviderPort):
+class BrowserUseBillingAdapter(CancellableBillingProviderPort):
     """Implementación de BillingProviderPort sobre Browser Use Cloud (v4)."""
 
     def __init__(
@@ -151,8 +160,9 @@ class BrowserUseBillingAdapter(BillingProviderPort):
                 )
                 # Submit rápido: no esperamos el run. El resultado final se
                 # resuelve por polling vía get_invoice_status/get_invoice_files.
+                run_id = _str_or_none(created.id)
                 return InvoiceResult(
-                    session_id=_str_or_none(created.id),
+                    session_id=run_id,
                     external_id=request.external_id,
                     status=BillingStatus.PROCESSING,
                 )
@@ -210,6 +220,8 @@ class BrowserUseBillingAdapter(BillingProviderPort):
             client = self._create_client()
             async with client:
                 run = await client.runs.get(session_id)
+                if run.status.value in _TERMINAL_RUN_STATUSES:
+                    await self._stop_session_browsers(client, run.session_id)
         except BillingProviderError:
             raise
         except Exception as exc:  # noqa: BLE001 - se traduce a error de dominio
@@ -366,6 +378,52 @@ class BrowserUseBillingAdapter(BillingProviderPort):
         content_type = response.headers.get("Content-Type", "application/octet-stream")
         return data, content_type
 
+    async def cancel_invoice(self, session_id: str) -> None:
+        """session_id es el run_id, como en el resto del puerto.
+
+        Idempotente: si el run ya terminó, solo se intentan detener los
+        browsers remanentes. Un fallo de cancelación se traduce a
+        `BillingProviderError`; el caller decide si continúa con el timeout.
+        """
+        try:
+            client = self._create_client()
+            async with client:
+                run: RunSummary | Any | None = None
+                try:
+                    run = await client.runs.get(run_id=session_id)
+                    if run and run.status.value in _PROCESSING_RUN_STATUSES:
+                        await client.runs.cancel(run_id=session_id)
+                        logger.info("BrowserUse: run %s cancelado.", session_id)
+                except BrowserUseError as exc:
+                    if exc.status_code in (404, 409):
+                        logger.warning(
+                            "BrowserUse: el run %s ya no es cancelable (%s); "
+                            "se intentará detener sus browsers.",
+                            session_id,
+                            exc,
+                        )
+                    else:
+                        raise BillingProviderError(
+                            f"BrowserUse no pudo cancelar el run: {exc}",
+                            error_code="BROWSER_CANCEL_ERROR",
+                        ) from exc
+                finally:
+                    if run is not None:
+                        await self._stop_session_browsers(client, run.session_id)
+        except BillingProviderError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - se traduce a error de dominio
+            logger.error(
+                "BrowserUse no pudo cancelar el run %s: %s",
+                session_id,
+                exc,
+                exc_info=True,
+            )
+            raise BillingProviderError(
+                f"BrowserUse no pudo cancelar el run: {exc}",
+                error_code="BROWSER_CANCEL_ERROR",
+            ) from exc
+
     # ------------------------------------------------------------------
     # Private helpers
     # ------------------------------------------------------------------
@@ -456,6 +514,43 @@ class BrowserUseBillingAdapter(BillingProviderPort):
             )
             return []
         return list(listing.files or [])
+
+    async def _stop_session_browsers(
+        self,
+        client: Any | AsyncBrowserUse,
+        agent_session_id: str | uuid.UUID | None,
+    ) -> None:
+        """Detiene los browsers activos de la sesión. Best-effort:
+        un fallo aquí no debe convertir una factura completada en FAILED;
+        keep_alive=120 actúa como red de seguridad."""
+        if not agent_session_id:
+            return
+        try:
+            browsers = await client.browsers.list(
+                agent_session_id=str(agent_session_id),
+                filter_by=BrowserSessionStatus.active.value,
+                page_size=100,
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(
+                "BrowserUse no pudo listar browsers de la sesión %s: %s",
+                agent_session_id,
+                exc,
+            )
+            return
+
+        for browser in browsers.items or []:
+            status = browser.status
+            if status != BrowserSessionStatus.active:
+                continue
+            try:
+                await client.browsers.stop(browser.id)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning(
+                    "BrowserUse no pudo detener el browser %s: %s",
+                    browser.id,
+                    exc,
+                )
 
     @staticmethod
     def _resolve_file(

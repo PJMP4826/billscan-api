@@ -6,6 +6,7 @@ from typing import Any
 import pytest
 from browser_use_sdk.v4 import (
     APIKeySpendLimitError,
+    BrowserSessionStatus,
     BrowserUseError,
     CredentialNotSupportedError,
 )
@@ -105,10 +106,25 @@ class _FakeRuns:
         self.cancelled.append(run_id)
 
 
+class _FakeBrowsers:
+    def __init__(self, browsers: list[Any] | None = None) -> None:
+        self._browsers = browsers or []
+        self.stopped: list[str] = []
+
+    async def list(self, **kwargs: Any) -> Any:
+        return SimpleNamespace(items=self._browsers)
+
+    async def stop(self, browser_id: str) -> None:
+        self.stopped.append(browser_id)
+
+
 class _FakeClient:
-    def __init__(self, run: Any, files: list[Any]) -> None:
+    def __init__(
+        self, run: Any, files: list[Any], browsers: list[Any] | None = None
+    ) -> None:
         self.workspaces = _FakeWorkspaces(files)
         self.runs = _FakeRuns(run)
+        self.browsers = _FakeBrowsers(browsers)
 
     async def __aenter__(self) -> "_FakeClient":
         return self
@@ -388,6 +404,58 @@ def test_get_invoice_status_maps_cancelled_to_failed(monkeypatch):
 
     assert result.status is BillingStatus.FAILED
     assert result.error_code == "BROWSER_RUN_CANCELLED"
+
+
+def test_cancel_invoice_cancels_processing_run_and_stops_browsers(monkeypatch):
+    browser = SimpleNamespace(id="browser-1", status=BrowserSessionStatus.active)
+    client = _FakeClient(run=_run(status="running"), files=[], browsers=[browser])
+    adapter, _ = _build_adapter(monkeypatch, client)
+
+    asyncio.run(adapter.cancel_invoice("run-1"))
+
+    assert client.runs.cancelled == ["run-1"]
+    assert client.browsers.stopped == ["browser-1"]
+
+
+def test_cancel_invoice_skips_cancel_for_terminal_run_but_stops_browsers(monkeypatch):
+    browser = SimpleNamespace(id="browser-1", status=BrowserSessionStatus.active)
+    client = _FakeClient(run=_run(status="completed"), files=[], browsers=[browser])
+    adapter, _ = _build_adapter(monkeypatch, client)
+
+    asyncio.run(adapter.cancel_invoice("run-1"))
+
+    assert client.runs.cancelled == []
+    assert client.browsers.stopped == ["browser-1"]
+
+
+def test_cancel_invoice_maps_errors_to_provider_error(monkeypatch):
+    client = _FakeClient(run=_run(status="running"), files=[])
+    adapter, _ = _build_adapter(monkeypatch, client)
+
+    async def raise_error(run_id: str) -> None:
+        raise BrowserUseError(500, "boom")
+
+    client.runs.cancel = raise_error
+
+    with pytest.raises(BillingProviderError) as exc_info:
+        asyncio.run(adapter.cancel_invoice("run-1"))
+
+    assert exc_info.value.error_code == "BROWSER_CANCEL_ERROR"
+
+
+def test_cancel_invoice_treats_already_terminal_conflict_as_benign(monkeypatch):
+    browser = SimpleNamespace(id="browser-1", status=BrowserSessionStatus.active)
+    client = _FakeClient(run=_run(status="running"), files=[], browsers=[browser])
+    adapter, _ = _build_adapter(monkeypatch, client)
+
+    async def raise_conflict(run_id: str) -> None:
+        raise BrowserUseError(409, "run already finished")
+
+    client.runs.cancel = raise_conflict
+
+    asyncio.run(adapter.cancel_invoice("run-1"))
+
+    assert client.browsers.stopped == ["browser-1"]
 
 
 def test_get_invoice_files_resolves_workspace_urls(monkeypatch):

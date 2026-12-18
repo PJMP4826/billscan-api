@@ -103,10 +103,13 @@ class _FakeBillingProvider:
         status_result: InvoiceResult | None = None,
         files: InvoiceFiles | None = None,
         status_error: Exception | None = None,
+        cancel_error: Exception | None = None,
     ) -> None:
         self._status_result = status_result
         self._files = files or InvoiceFiles()
         self._status_error = status_error
+        self._cancel_error = cancel_error
+        self.cancelled: list[str] = []
 
     async def get_invoice_status(self, session_id: str) -> InvoiceResult:
         if self._status_error:
@@ -120,6 +123,11 @@ class _FakeBillingProvider:
 
     async def download_invoice_file(self, url: str) -> tuple[bytes, str]:
         return b"<xml/>", "application/xml"
+
+    async def cancel_invoice(self, session_id: str) -> None:
+        self.cancelled.append(session_id)
+        if self._cancel_error:
+            raise self._cancel_error
 
 
 def _build_use_case(
@@ -225,6 +233,51 @@ def test_times_out_stale_processing_run():
 
     asyncio.run(use_case.execute(_RECEIPT_ID))
 
+    update = detail_repository.status_updates[0]
+    assert update["billing_status"] == BillingStatus.FAILED.value
+    assert update["billing_error_code"] == "BROWSER_RUN_TIMEOUT"
+    assert quota.released == [_RECEIPT_ID]
+
+
+def test_timeout_cancels_run_before_marking_failed():
+    stale = datetime.now(timezone.utc) - timedelta(seconds=1200)
+    detail_repository = _FakeBillingDetailRepository(_processing_detail(stale))
+    provider = _FakeBillingProvider(
+        status_result=InvoiceResult(
+            session_id=_SESSION_ID, status=BillingStatus.PROCESSING
+        )
+    )
+    use_case, quota, _ = _build_use_case(
+        detail_repository, provider, run_timeout_seconds=600
+    )
+
+    asyncio.run(use_case.execute(_RECEIPT_ID))
+
+    assert provider.cancelled == [_SESSION_ID]
+    update = detail_repository.status_updates[0]
+    assert update["billing_status"] == BillingStatus.FAILED.value
+    assert update["billing_error_code"] == "BROWSER_RUN_TIMEOUT"
+    assert quota.released == [_RECEIPT_ID]
+
+
+def test_timeout_marks_failed_even_if_cancel_fails():
+    stale = datetime.now(timezone.utc) - timedelta(seconds=1200)
+    detail_repository = _FakeBillingDetailRepository(_processing_detail(stale))
+    provider = _FakeBillingProvider(
+        status_result=InvoiceResult(
+            session_id=_SESSION_ID, status=BillingStatus.PROCESSING
+        ),
+        cancel_error=BillingProviderError(
+            "no se pudo cancelar", error_code="BROWSER_CANCEL_ERROR"
+        ),
+    )
+    use_case, quota, _ = _build_use_case(
+        detail_repository, provider, run_timeout_seconds=600
+    )
+
+    asyncio.run(use_case.execute(_RECEIPT_ID))
+
+    assert provider.cancelled == [_SESSION_ID]
     update = detail_repository.status_updates[0]
     assert update["billing_status"] == BillingStatus.FAILED.value
     assert update["billing_error_code"] == "BROWSER_RUN_TIMEOUT"

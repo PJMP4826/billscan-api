@@ -25,7 +25,9 @@ from src.application.dtos.push_notification_dto import PushNotification
 from src.config.logger import logger
 from src.domain.enums.billing_file_type import BillingFileType
 from src.domain.enums.billing_status import BillingStatus
-from src.domain.ports.billing_provider import BillingProviderPort
+from src.domain.ports.cancellable_billing_provider import (
+    CancellableBillingProviderPort,
+)
 from src.domain.ports.file_storage_port import FileStoragePort
 from src.domain.ports.push_notification_port import PushNotificationPort
 from src.domain.ports.repositories.billing_file_repository_port import (
@@ -58,7 +60,7 @@ def _safe_filename(value: str | None, fallback: str) -> str:
 class ProcessBrowserUseBillingResultUseCase:
     def __init__(
         self,
-        billing_provider: BillingProviderPort,
+        billing_provider: CancellableBillingProviderPort,
         receipt_repository: ReceiptRepositoryPort,
         billing_detail_repository: ReceiptBillingDetailRepositoryPort,
         billing_file_repository: BillingFileRepositoryPort,
@@ -218,6 +220,7 @@ class ProcessBrowserUseBillingResultUseCase:
         )
 
     async def _apply_timeout(self, receipt_id: int, session_id: str) -> None:
+        await self._cancel_run_best_effort(session_id)
         await self._billing_detail_repository.update_billing_status(
             receipt_id=receipt_id,
             billing_status=BillingStatus.FAILED.value,
@@ -235,6 +238,24 @@ class ProcessBrowserUseBillingResultUseCase:
             receipt_id,
             self._run_timeout_seconds,
         )
+
+    async def _cancel_run_best_effort(self, session_id: str) -> None:
+        """Libera el run/browser del proveedor; nunca bloquea el timeout."""
+        try:
+            await self._billing_provider.cancel_invoice(session_id)
+        except BillingProviderError as exc:
+            logger.warning(
+                "No se pudo cancelar el run %s de BrowserUse: %s",
+                session_id,
+                exc,
+            )
+        except Exception as exc:  # noqa: BLE001 - el timeout debe continuar
+            logger.error(
+                "Error inesperado cancelando el run %s de BrowserUse: %s",
+                session_id,
+                exc,
+                exc_info=True,
+            )
 
     def _is_timed_out(self, detail: dict[str, Any]) -> bool:
         updated_at = detail.get("updated_at")
