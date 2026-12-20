@@ -54,6 +54,7 @@ src/infrastructure
 ### 2.2 Principios
 
 - El dominio no conoce Stripe ni SQL.
+- Los eventos de pago se traducen a tipos de dominio genéricos (`PaymentEventKind`) en memoria; su tipo crudo se conserva para auditoría y no se persiste el tipo normalizado.
 - El catálogo es la única fuente de planes, precios, periodicidad y límites.
 - La suscripción es la fuente de verdad de elegibilidad, estado y periodo.
 - La cuota se reserva de forma atómica y separada por usuario/periodo.
@@ -67,7 +68,8 @@ src/infrastructure
 - `ClockPort` permite probar expiración y cálculo de periodos.
 - `SubscriptionRepository` y `PaymentRepository` comparten el UoW de pagos/suscripciones.
 - `InvoiceQuotaRepository` y `FreeRfcClaimRepository` comparten la transacción de reserva.
-- `StripeGatewayPort` abstrae PaymentIntents y validación de webhooks.
+- `PaymentGatewayPort` abstrae la creación de pagos en el proveedor.
+- `PaymentWebhookHandlerPort` abstrae la verificación de firma y el parseo de webhooks.
 - `PaymentEventRepository` implementa idempotencia durable.
 
 ## 3. Mapa de impacto en archivos
@@ -108,18 +110,20 @@ src/infrastructure
 | Área | Archivos |
 | --- | --- |
 | Migración | `alembic/versions/8a1f3c7d9e20_stripe_payments_and_subscriptions.py` |
-| Enums | `src/domain/enums/plan_code.py`, `plan_periodicity.py`, `subscription_status.py`, `payment_status.py`, `payment_event_type.py` |
+| Enums | `src/domain/enums/plan_code.py`, `plan_periodicity.py`, `subscription_status.py`, `payment_status.py`, `payment_provider.py`, `payment_environment.py`, `payment_event_kind.py`, `payment_event_outcome.py` |
+| Schemas | `src/infrastructure/schemas/stripe_schemas/stripe_payment_event_type.py`, `stripe_webhook_event.py` |
 | Value objects | `src/domain/value_objects/limit_value.py`, `price.py`, `plan.py`, `plan_offer.py` |
 | Entidades | `src/domain/entities/user_subscription.py`, `payment.py`, `payment_event.py`, `free_rfc_claim.py` |
 | Servicios de dominio | `src/domain/services/period_calculator.py`, `catalog_invariants.py`, `entitlement_policy.py` |
-| Puertos | `src/domain/ports/plan_catalog_port.py`, `clock_port.py`, `stripe_gateway_port.py`, `repositories/user_subscription_repository_port.py`, `payment_repository_port.py`, `payment_event_repository_port.py`, `free_rfc_claim_repository_port.py`, `unit_of_work_port.py` |
+| Puertos | `src/domain/ports/plan_catalog_port.py`, `clock_port.py`, `payment_gateway_port.py`, `payment_webhook_handler_port.py`, `repositories/user_subscription_repository_port.py`, `payment_repository_port.py`, `payment_event_repository_port.py`, `free_rfc_claim_repository_port.py`, `unit_of_work_port.py` |
+| Mappers | `src/application/mappers/payment_webhook_mapper.py`, `payment_checkout_mapper.py`, `src/infrastructure/mappers/stripe_webhook_mapper.py` |
 | Catálogo | `src/infrastructure/catalog/plan_catalog_data.py`, `src/infrastructure/adapters/catalog/hardcoded_plan_catalog_adapter.py` |
 | Repositorios | `src/infrastructure/repositories/user_subscription_repository.py`, `payment_repository.py`, `payment_event_repository.py`, `free_rfc_claim_repository.py` |
 | UoW | `src/infrastructure/database/sql/sql_unit_of_work.py` |
-| Stripe | `src/infrastructure/adapters/stripe/stripe_gateway.py`, `stripe_event_parser.py`, `stripe_models.py` |
+| Stripe | `src/infrastructure/adapters/stripe/stripe_gateway.py`, `stripe_webhook_handler.py` |
 | Casos de uso | `src/application/use_cases/list_plans_use_case.py`, `get_subscription_use_case.py`, `create_checkout_use_case.py`, `handle_stripe_webhook_use_case.py`, `resolve_entitlements_use_case.py`, `reserve_invoice_quota_use_case.py`, `claim_free_rfc_use_case.py` |
 | API | `api/http/controllers/list_plans_controller.py`, `get_subscription_controller.py`, `create_checkout_controller.py`, `stripe_webhook_controller.py` |
-| Requests/DTOs | `api/http/requests/create_checkout_request.py`, `src/application/dtos/plan_dto.py`, `subscription_dto.py`, `checkout_dto.py`, `payment_webhook_dto.py` |
+| Requests/DTOs | `api/http/requests/create_checkout_request.py`, `src/application/dtos/plan_dto.py`, `subscription_dto.py`, `payment_checkout_dto.py`, `provider_payment_request_dto.py`, `provider_payment_session_dto.py`, `payment_webhook_event_dto.py` |
 | Errores | `src/domain/errors/subscription_error.py`, `payment_error.py`, `plan_error.py`, `free_rfc_claim_error.py` |
 | Pruebas | `test/domain/`, `test/infrastructure/`, `test/api/test_plans_api.py`, `test/api/test_subscription_api.py`, `test/api/test_checkout_api.py`, `test/api/test_stripe_webhook_api.py` |
 
@@ -178,12 +182,15 @@ Modelar planes, límites, precios, periodicidad, estados y cálculo de periodos 
 
 **Entregables**
 
-- Enums `PlanCode`, `PlanPeriodicity`, `SubscriptionStatus`, `PaymentStatus`, `PaymentEventType`.
+- Enums `PlanCode`, `PlanPeriodicity`, `SubscriptionStatus`, `PaymentStatus`, `PaymentProvider`, `PaymentEnvironment`, `PaymentEventKind`, `PaymentEventOutcome`.
+- Schemas Pydantic `StripePaymentEventType` y `StripeWebhookEvent` en `src/infrastructure/schemas/stripe_schemas/`.
 - Value objects `LimitValue`, `Price`, `Plan`, `PlanOffer`.
-- Entidades `UserSubscription`, `Payment`, `PaymentEvent`, `FreeRfcClaim`.
+- Entidades `UserSubscription`, `Payment`, `PaymentEvent`, `FreeRfcClaim` agnósticas al proveedor.
+- DTOs de aplicación `ProviderPaymentRequestDto`, `ProviderPaymentSessionDto`, `PaymentWebhookEventDto`, `PaymentCheckoutDto`.
+- Mappers `PaymentWebhookMapper`, `PaymentCheckoutMapper` y `StripeWebhookMapper`.
 - `PeriodCalculator` con aniversario exacto, timezone y clamp de fin de mes.
 - `catalog_invariants` y `HardcodedPlanCatalogAdapter`.
-- `PlanCatalogPort`, `ClockPort` y puertos de repositorios.
+- `PlanCatalogPort`, `ClockPort`, `PaymentGatewayPort`, `PaymentWebhookHandlerPort` y puertos de repositorios.
 - Validación de catálogo al construir el adaptador.
 - Pruebas unitarias de dominio y catálogo.
 
@@ -201,6 +208,7 @@ Modelar planes, límites, precios, periodicidad, estados y cálculo de periodos 
 - FREE no tiene precio; todos los pagados tienen precio.
 - El cálculo de periodo cubre 31 de enero, 29 de febrero y meses de 30 días.
 - No hay features ni `rfcs` en el modelo de plan.
+- El dominio no referencia tipos ni campos exclusivos de Stripe; los mapeos de proveedor viven en infraestructura y los DTOs/mappers genéricos en aplicación.
 
 ### Fase 2 — Suscripciones, cuota y RFC
 
@@ -309,13 +317,14 @@ Implementar checkout, confirmación de pagos, activación de suscripción e idem
 - Doble activación por reintentos.
 - Webhooks fuera de orden.
 - Eventos de test afectando producción.
-- `client_secret` expuesto en logs.
-- PaymentIntents duplicados.
+- `checkout_token` expuesto en logs.
+- Fuga de referencias del proveedor entre pagos o usuarios.
+- Pagos duplicados en el proveedor.
 - Pago confirmado sin creación de cuota.
 
 **Definition of Done / Checkpoint**
 
-- Checkout crea o reutiliza un PaymentIntent y devuelve `client_secret` sin loguearlo.
+- Checkout crea o reutiliza un pago en el proveedor y devuelve `checkout_token` sin loguearlo.
 - Un usuario con plan activo recibe rechazo.
 - Un usuario con pago en `REVIEW` recibe rechazo de checkout con `PAYMENT_REVIEW_IN_PROGRESS`.
 - Un webhook con firma inválida responde 400 y no persiste.
@@ -362,7 +371,7 @@ Cerrar deuda técnica, eliminar configuración obsoleta, reforzar observabilidad
 - Suite completa de pruebas pasa.
 - `alembic upgrade head` y `alembic downgrade` se validan en base limpia.
 - No quedan referencias a `billing_max_invoices_per_rfc` ni a la cuota por RFC.
-- No se loguean secretos ni `client_secret`.
+- No se loguean secretos ni `checkout_token`.
 - El webhook de Stripe está documentado y probado con Stripe CLI.
 - `REVIEW` bloquea checkout y `charge.refunded`/`charge.dispute.created` se ignoran sin revocación automática.
 - El runbook de despliegue, rollback y revocación manual de soporte está aprobado.

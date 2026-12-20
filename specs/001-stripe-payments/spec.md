@@ -105,10 +105,10 @@ sequenceDiagram
         D-->>A: Error de negocio
         A-->>U: 4xx con error_code
     else Checkout permitido
-        D->>S: Crear o reutilizar PaymentIntent
-        S-->>D: PaymentIntent con client_secret
+        D->>S: Crear o reutilizar pago en el proveedor
+        S-->>D: Referencia y checkout_token
         D->>A: Persistir pago PENDING
-        A-->>U: 201 con client_secret y payment_id
+        A-->>U: 201 con checkout_token y payment_id
     end
     U->>S: Confirma el pago en el cliente
     S->>W: payment_intent.succeeded
@@ -205,7 +205,7 @@ Como usuario, quiero comprar un plan mensual para aumentar mi límite de factura
   - `AC-US2-01` THE sistema SHALL exponer el catálogo de planes con código, nombre, periodicidad, precio y límite de facturas. _(FR-005, BR-001, BR-002, BR-003, BR-004, BR-005, BR-006)_
   - `AC-US2-02` THE sistema SHALL aceptar únicamente códigos de plan existentes y pagados para iniciar un checkout. _(FR-006, BR-001)_
 - **Event-driven**
-  - `AC-US2-03` WHEN un usuario elegible solicita checkout de un plan pagado, THE sistema SHALL crear o reutilizar un pago pendiente y devolver su `client_secret`. _(FR-007, FR-008, FR-009)_
+  - `AC-US2-03` WHEN un usuario elegible solicita checkout de un plan pagado, THE sistema SHALL crear o reutilizar un pago pendiente y devolver su `checkout_token`. _(FR-007, FR-008, FR-009)_
   - `AC-US2-04` WHEN Stripe confirma el pago, THE sistema SHALL activar el plan comprado y registrar el inicio exacto del periodo. _(FR-011, FR-012, BR-016)_
 - **State-driven**
   - `AC-US2-05` WHILE un usuario tenga un plan pagado activo, THE sistema SHALL rechazar una nueva compra o cambio de plan. _(FR-015, FR-016, BR-015)_
@@ -330,7 +330,7 @@ Como negocio, quiero que solo los eventos válidos y no duplicados de Stripe act
 | FR-005 | Exponer catálogo con código, nombre, periodicidad, precio y límite. | US2, US6 |
 | FR-006 | Validar el plan solicitado y distinguir catálogo faltante (500) de request inválido (422). | US2 |
 | FR-007 | Crear o reutilizar PaymentIntent para checkout válido. | US2 |
-| FR-008 | Devolver `client_secret` y `payment_id` sin exponer secretos. | US2 |
+| FR-008 | Devolver `checkout_token` y `payment_id` sin exponer secretos. | US2 |
 | FR-009 | Reutilizar pagos pendientes compatibles y evitar duplicados. | US2 |
 | FR-010 | Marcar fallo definitivo solo ante error definitivo; conservar pendiente ante ambigüedad. | US2 |
 | FR-011 | Activar plan solo con pago confirmado. | US2, US3 |
@@ -381,7 +381,7 @@ Como negocio, quiero que solo los eventos válidos y no duplicados de Stripe act
 | NFR-003 | La activación de pago y la creación de cuota del periodo deben ser atómicas: o se confirman ambas o ninguna. |
 | NFR-004 | El endpoint de webhook debe responder 200 en p95 menor o igual a 1 segundo para eventos válidos, excluyendo demoras externas no controladas. |
 | NFR-005 | El checkout debe responder en p95 menor o igual a 3 segundos en condiciones normales de Stripe. |
-| NFR-006 | No se registrarán `client_secret`, llaves de Stripe, tokens de autenticación ni datos completos de tarjeta. |
+| NFR-006 | No se registrarán `checkout_token`, llaves de Stripe, tokens de autenticación ni datos completos de tarjeta. |
 | NFR-007 | La versión del SDK de Stripe debe estar fijada en `17.2.0` para el MVP. |
 | NFR-008 | Todas las fechas de negocio se calcularán en `America/Mexico_City` y se expondrán en ISO 8601 con zona. |
 | NFR-009 | Los logs de pago y webhook incluirán `payment_id`, `provider_event_id`, tipo de evento, resultado y código de error, sin PII innecesaria. |

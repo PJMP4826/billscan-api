@@ -35,7 +35,7 @@
 
 - Las fechas se serializan en ISO 8601 con zona horaria.
 - No se incluye `rfcs` ni features en ninguna respuesta de planes o suscripción.
-- Los secretos de Stripe y `client_secret` no se registran en logs.
+- Los secretos de Stripe y `checkout_token` no se registran en logs.
 
 ## 1. `GET /api/plans`
 
@@ -235,17 +235,17 @@ Crea o reutiliza un pago pendiente para un plan pagado.
     "amount_centavos": 9900,
     "currency": "mxn",
     "status": "PENDING",
-    "provider_payment_intent_id": "pi_...",
-    "client_secret": "pi_..._secret_..."
+    "provider_payment_id": "pi_...",
+    "checkout_token": "pi_..._secret_..."
   }
 }
 ```
 
 **Reglas del contrato**
 
-- `client_secret` solo se devuelve al usuario dueño del pago.
-- No se registra `client_secret` en logs.
-- Si existe un pago PENDING/PROCESSING compatible, se reutiliza y se devuelve su `client_secret`.
+- `checkout_token` es un token opaco del proveedor y solo se devuelve al usuario dueño del pago.
+- No se registra `checkout_token` en logs.
+- Si existe un pago PENDING/PROCESSING compatible, se reutiliza y se devuelve su `checkout_token`.
 - Si el pago existente ya no es reutilizable, se crea uno nuevo.
 - No se permite checkout con plan FREE.
 - No se permite checkout si el usuario tiene suscripción pagada activa.
@@ -310,7 +310,7 @@ Recibe eventos de Stripe. Este endpoint no usa Bearer; usa la firma de Stripe.
 
 **Reglas del contrato**
 
-- Un evento con `livemode` distinto al configurado responde 200 y solo registra log/auditoría.
+- Un evento con `livemode` distinto al entorno configurado responde 200 y solo registra log/auditoría.
 - Un evento desconocido responde 200 sin efectos.
 - Un duplicado responde 200 sin efectos.
 - La persistencia del evento y los efectos de negocio son atómicos.

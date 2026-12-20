@@ -195,9 +195,9 @@ Este documento conserva las decisiones de negocio, flujo y técnicas que dieron 
 
 - **Categoría**: Técnica / Flujo
 - **Contexto**: Se necesitaba evitar PaymentIntents duplicados, manejar fallos de red y recuperar pagos si se pierde la respuesta.
-- **Decisión**: Aplicar B + C + D: reutilizar un pago pendiente reciente; marcar FAILED solo ante errores definitivos; conservar PENDING ante ambigüedad; recuperar por `metadata.payment_id`; guardar `client_secret` sin loguearlo; controlar concurrencia y TTL.
+- **Decisión**: Aplicar B + C + D: reutilizar un pago pendiente reciente; marcar FAILED solo ante errores definitivos; conservar PENDING ante ambigüedad; recuperar por `metadata.payment_id`; guardar `checkout_token` sin loguearlo; controlar concurrencia y TTL.
 - **Justificación**: Reduce duplicados y mejora la recuperación sin agregar un sistema de colas o reconciliación complejo.
-- **Alternativas descartadas**: Crear siempre un PaymentIntent nuevo; marcar FAILED ante cualquier error; no persistir `client_secret`; depender solo del navegador.
+- **Alternativas descartadas**: Crear siempre un pago nuevo en el proveedor; marcar FAILED ante cualquier error; no persistir `checkout_token`; depender solo del navegador.
 - **Impacto / Consecuencias**: Se necesita un identificador de pago antes de llamar a Stripe o un fallback por metadata. La UI debe poder reintentar. _(FR-007, FR-008, FR-009, FR-010)_
 
 ## DEC-023: Respuesta de suscripción con forma explícita y sin `rfcs`
@@ -267,7 +267,7 @@ Este documento conserva las decisiones de negocio, flujo y técnicas que dieron 
 
 - **Categoría**: Técnica / Seguridad
 - **Contexto**: La integración maneja llaves de Stripe y datos de pago.
-- **Decisión**: Usar variables de entorno para llaves y secretos; no loguear `client_secret`, llaves ni tokens; validar firma; no almacenar datos de tarjeta; usar `livemode` para separar entornos.
+- **Decisión**: Usar variables de entorno para llaves y secretos; no loguear `checkout_token`, llaves ni tokens; validar firma; no almacenar datos de tarjeta; usar `environment` (`LIVE`/`TEST`, derivado de `livemode` en Stripe) para separar entornos.
 - **Justificación**: Reduce riesgo de filtración y cumple prácticas mínimas de seguridad.
 - **Alternativas descartadas**: Guardar llaves en código; loguear payloads completos; desactivar validación de firma en producción.
 - **Impacto / Consecuencias**: Se requieren variables de entorno y revisión de logs. Los errores de Stripe no deben exponer detalles internos. _(NFR-001, NFR-006, NFR-009, DEC-020)_

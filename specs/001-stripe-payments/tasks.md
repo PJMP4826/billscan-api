@@ -38,18 +38,18 @@
 
 ## Fase 1 — Dominio y catálogo
 
-- [ ] T007 [US2] Crear `src/domain/enums/plan_code.py` y `src/domain/enums/plan_periodicity.py` con los cinco planes y las periodicidades `LIFETIME` y `MONTHLY`. — _Refs: BR-001, BR-002, FR-005, DEC-003, DEC-005_
-- [ ] T008 [P] [US2] Crear `src/domain/value_objects/limit_value.py` y `src/domain/value_objects/price.py` con validaciones de límite, monto positivo y moneda MXN. — _Refs: BR-002 a BR-006, DEC-003_
-- [ ] T009 [US2] Crear `src/domain/value_objects/plan.py` y `src/domain/value_objects/plan_offer.py` sin features ni `rfcs`; incluir `is_paid` y `is_purchasable`. — _Refs: BR-007, FR-035, DEC-004, DEC-025_
-- [ ] T010 [P] [US1] Crear `src/domain/enums/subscription_status.py`, `src/domain/enums/payment_status.py` y `src/domain/enums/payment_event_type.py` con los estados acordados. — _Refs: BR-012, BR-013, BR-019, FR-045, DEC-008, DEC-028_
-- [ ] T011 [US3] Crear `src/domain/entities/user_subscription.py`, `src/domain/entities/payment.py`, `src/domain/entities/payment_event.py` y `src/domain/entities/free_rfc_claim.py` con validaciones de estado y fechas. — _Refs: BR-012, BR-016, BR-019, BR-021, FR-013, FR-023, DEC-008, DEC-012, DEC-013_
-- [ ] T012 [US3] Implementar `src/domain/services/period_calculator.py` con aniversario exacto, `America/Mexico_City` y clamp de fin de mes. — _Refs: BR-016, BR-017, FR-012, NFR-008, DEC-006_
-- [ ] T013 [US2] Implementar `src/domain/services/catalog_invariants.py` para validar códigos únicos, planes completos, precios y default FREE. — _Refs: BR-001, BR-026, FR-006, NFR-013, DEC-002, DEC-026_
-- [ ] T014 [US2] Crear `src/infrastructure/catalog/plan_catalog_data.py` con los planes, precios y límites acordados. — _Refs: BR-001 a BR-006, FR-005, DEC-003, DEC-005_
-- [ ] T015 [US2] Crear `src/infrastructure/adapters/catalog/hardcoded_plan_catalog_adapter.py` que valide el catálogo al construirse. — _Refs: BR-026, FR-005, FR-006, NFR-013, DEC-002, DEC-026_
-- [ ] T016 [US2] Crear `src/domain/ports/plan_catalog_port.py` y `src/domain/ports/clock_port.py` con las operaciones de catálogo y reloj. — _Refs: FR-005, FR-012, DEC-002, DEC-006_
-- [ ] T017 [P] [US2] Crear pruebas unitarias en `test/domain/test_plan_catalog.py`, `test/domain/test_limit_value.py` y `test/domain/test_price.py`. — _Refs: BR-001 a BR-007, FR-005, NFR-010, DEC-003, DEC-004, DEC-026_
-- [ ] T018 [P] [US3] Crear pruebas unitarias en `test/domain/test_period_calculator.py` para 31 de enero, 29 de febrero y meses de 30 días. — _Refs: BR-016, BR-017, FR-012, NFR-010, DEC-006_
+- [x] T007 [US2] Crear `src/domain/enums/plan_code.py` y `src/domain/enums/plan_periodicity.py` con los cinco planes y las periodicidades `LIFETIME` y `MONTHLY`. — _Refs: BR-001, BR-002, FR-005, DEC-003, DEC-005_
+- [x] T008 [P] [US2] Crear `src/domain/value_objects/limit_value.py` y `src/domain/value_objects/price.py` con validaciones de límite, monto positivo y moneda MXN. — _Refs: BR-002 a BR-006, DEC-003_
+- [x] T009 [US2] Crear `src/domain/value_objects/plan.py` y `src/domain/value_objects/plan_offer.py` sin features ni `rfcs`; incluir `is_paid` y `is_purchasable`. — _Refs: BR-007, FR-035, DEC-004, DEC-025_
+- [x] T010 [P] [US1] Crear `src/domain/enums/subscription_status.py` y `src/domain/enums/payment_status.py` con los estados acordados; `StripePaymentEventType` como schema Pydantic en `src/infrastructure/schemas/stripe_schemas/`. — _Refs: BR-012, BR-013, BR-019, FR-045, DEC-008, DEC-028_
+- [x] T011 [US3] Crear `src/domain/entities/user_subscription.py`, `src/domain/entities/payment.py`, `src/domain/entities/payment_event.py` y `src/domain/entities/free_rfc_claim.py` con validaciones de estado y fechas; enums `PaymentProvider`, `PaymentEnvironment`, `PaymentEventKind` y `PaymentEventOutcome` para mantener el dominio agnóstico al proveedor. — _Refs: BR-012, BR-016, BR-019, BR-021, FR-013, FR-023, DEC-008, DEC-012, DEC-013_
+- [x] T012 [US3] Implementar `src/domain/services/period_calculator.py` con aniversario exacto, `America/Mexico_City` y clamp de fin de mes. — _Refs: BR-016, BR-017, FR-012, NFR-008, DEC-006_
+- [x] T013 [US2] Implementar `src/domain/services/catalog_invariants.py` para validar códigos únicos, planes completos, precios y default FREE. — _Refs: BR-001, BR-026, FR-006, NFR-013, DEC-002, DEC-026_
+- [x] T014 [US2] Crear `src/infrastructure/catalog/plan_catalog_data.py` con los planes, precios y límites acordados. — _Refs: BR-001 a BR-006, FR-005, DEC-003, DEC-005_
+- [x] T015 [US2] Crear `src/infrastructure/adapters/catalog/hardcoded_plan_catalog_adapter.py` que valide el catálogo al construirse. — _Refs: BR-026, FR-005, FR-006, NFR-013, DEC-002, DEC-026_
+- [x] T016 [US2] Crear `src/domain/ports/plan_catalog_port.py`, `clock_port.py`, `payment_gateway_port.py` y `payment_webhook_handler_port.py` con las operaciones de catálogo, reloj y pagos agnósticas al proveedor. — _Refs: FR-005, FR-012, FR-036, DEC-002, DEC-006_
+- [x] T017 [P] [US2] Crear pruebas unitarias en `test/domain/test_plan_catalog.py`, `test/domain/test_limit_value.py` y `test/domain/test_price.py`. — _Refs: BR-001 a BR-007, FR-005, NFR-010, DEC-003, DEC-004, DEC-026_
+- [x] T018 [P] [US3] Crear pruebas unitarias en `test/domain/test_period_calculator.py` para 31 de enero, 29 de febrero y meses de 30 días. — _Refs: BR-016, BR-017, FR-012, NFR-010, DEC-006_
 
 **Checkpoint de validación Fase 1**
 
@@ -58,6 +58,7 @@
 - FREE no tiene precio; los pagados sí.
 - El cálculo de periodo cubre los casos borde de fin de mes.
 - No existen features ni `rfcs` en el modelo de plan.
+- El dominio no referencia tipos ni campos exclusivos de Stripe; el mapeo de eventos de Stripe vive en infraestructura.
 
 ## Fase 2 — Suscripciones, cuota y RFC
 
@@ -112,16 +113,16 @@
 
 - [ ] T042 [US2] Crear `src/domain/ports/repositories/payment_repository_port.py` y `src/infrastructure/repositories/payment_repository.py` con estados, búsqueda por PaymentIntent, metadata y bloqueo por usuario. — _Refs: BR-018, FR-007, FR-009, FR-010, DEC-018, DEC-022_
 - [ ] T043 [US7] Crear `src/domain/ports/repositories/payment_event_repository_port.py` y `src/infrastructure/repositories/payment_event_repository.py` con `provider_event_id` único y persistencia antes de efectos. — _Refs: FR-037, FR-038, FR-047, NFR-002, DEC-019, DEC-029_
-- [ ] T044 [US2] Crear `src/domain/ports/stripe_gateway_port.py`, `src/infrastructure/adapters/stripe/stripe_gateway.py`, `stripe_event_parser.py` y `stripe_models.py` con `PaymentIntent.create_async` y validación de firma. — _Refs: BR-018, FR-007, FR-036, NFR-001, NFR-007, DEC-018, DEC-030_
+- [ ] T044 [US2] Implementar `src/infrastructure/adapters/stripe/stripe_gateway.py` y `stripe_webhook_handler.py` contra `PaymentGatewayPort` y `PaymentWebhookHandlerPort` usando `StripeWebhookMapper`, `PaymentIntent.create_async` y validación de firma. — _Refs: BR-018, FR-007, FR-036, NFR-001, NFR-007, DEC-018, DEC-030_
 - [ ] T045 [US2] Implementar `src/application/use_cases/create_checkout_use_case.py` con reutilización de PENDING, errores definitivos/ambiguos, fallback por metadata y bloqueo por suscripción activa. — _Refs: BR-015, FR-006, FR-007, FR-008, FR-009, FR-010, FR-015, FR-016, DEC-010, DEC-022_
-- [ ] T046 [US2] Crear `api/http/requests/create_checkout_request.py` y `api/http/controllers/create_checkout_controller.py` para validar `plan_code` y devolver `payment_id` y `client_secret`. — _Refs: FR-006, FR-008, DEC-022, DEC-024_
+- [ ] T046 [US2] Crear `api/http/requests/create_checkout_request.py` y `api/http/controllers/create_checkout_controller.py` para validar `plan_code` y devolver `payment_id`, `provider_payment_id` y `checkout_token`. — _Refs: FR-006, FR-008, DEC-022, DEC-024_
 - [ ] T047 [US2] Registrar `POST /api/payments/checkout` en `api/routes/http_api_routes.py` con auth Clerk. — _Refs: FR-007, FR-008, DEC-022_
-- [ ] T048 [US7] Crear `src/application/dtos/payment_webhook_dto.py` y el parser de eventos en `src/infrastructure/adapters/stripe/stripe_event_parser.py` para mapear los eventos manejados y desconocidos. — _Refs: FR-036, FR-039, FR-040, FR-041, FR-043, DEC-028_
-- [ ] T049 [US7] Implementar `src/application/use_cases/handle_stripe_webhook_use_case.py` con persistencia del evento, activación, fallo, cancelación, desconocidos y `livemode`. — _Refs: BR-013, BR-018, BR-019, FR-036 a FR-045, NFR-001, NFR-002, NFR-014, DEC-019, DEC-020, DEC-028_
+- [ ] T048 [US7] Integrar los DTOs `src/application/dtos/payment_webhook_event_dto.py`, `src/application/dtos/provider_payment_request_dto.py`, `src/application/dtos/provider_payment_session_dto.py`, `src/application/dtos/payment_checkout_dto.py` y los mappers `PaymentWebhookMapper`, `PaymentCheckoutMapper` y `StripeWebhookMapper` con el adaptador Stripe para eventos manejados y desconocidos. — _Refs: FR-036, FR-039, FR-040, FR-041, FR-043, DEC-028_
+- [ ] T049 [US7] Implementar `src/application/use_cases/handle_stripe_webhook_use_case.py` con persistencia del evento, activación, fallo, cancelación, desconocidos y validación del entorno normalizado. — _Refs: BR-013, BR-018, BR-019, FR-036 a FR-045, NFR-001, NFR-002, NFR-014, DEC-019, DEC-020, DEC-028_
 - [ ] T050 [US7] Crear `api/http/controllers/stripe_webhook_controller.py` y registrar `POST /webhooks/stripe` en `api/routes/webhooks_api_routes.py` leyendo el body crudo. — _Refs: FR-036, FR-037, DEC-019, DEC-030_
 - [ ] T051 [US7] Implementar la activación transaccional en `src/application/use_cases/handle_stripe_webhook_use_case.py` y `src/infrastructure/database/sql/sql_unit_of_work.py`: pago `SUCCEEDED`, `first_paid_at`, fechas de periodo y cuota inicial. — _Refs: BR-012, BR-018, FR-011, FR-012, FR-013, FR-039, NFR-003, DEC-008, DEC-017, DEC-019_
-- [ ] T052 [US7] Implementar la validación de `livemode` en el caso de uso del webhook y la configuración `STRIPE_LIVEMODE`, respondiendo 200 y registrando el incidente. — _Refs: BR-013, FR-042, NFR-006, DEC-020, DEC-030_
-- [ ] T053 [US7] Implementar idempotencia, eventos duplicados y protección contra eventos fuera de orden usando `provider_event_id`, `provider_created_at` y `last_provider_event_at`. — _Refs: FR-037, FR-038, FR-044, NFR-002, NFR-014, DEC-019, DEC-028, DEC-029_
+- [ ] T052 [US7] Implementar la validación del entorno del evento contra la configuración (`PaymentEnvironment`; en Stripe, `livemode` del evento y `STRIPE_LIVEMODE` convertidos a `LIVE`/`TEST`) en el caso de uso del webhook, respondiendo 200 y registrando el incidente. — _Refs: BR-013, FR-042, NFR-006, DEC-020, DEC-030_
+- [ ] T053 [US7] Implementar idempotencia, eventos duplicados y protección contra eventos fuera de orden usando `(provider, provider_event_id)`, `occurred_at` y `last_event_at`. — _Refs: FR-037, FR-038, FR-044, NFR-002, NFR-014, DEC-019, DEC-028, DEC-029_
 - [ ] T054 [P] [US2] Crear pruebas de checkout en `test/api/test_checkout_api.py` y `test/application/use_cases/test_create_checkout_use_case.py` con mocks de Stripe. — _Refs: FR-006, FR-007, FR-008, FR-009, FR-010, FR-015, NFR-010, DEC-022_
 - [ ] T055 [P] [US7] Crear pruebas de webhook en `test/api/test_stripe_webhook_api.py` con fixtures firmados para éxito, fallo, cancelación, duplicado, fuera de orden, `livemode`, firma inválida y `charge.refunded`/`charge.dispute.created` ignorados. — _Refs: FR-036 a FR-044, FR-046, NFR-001, NFR-002, NFR-014, DEC-019, DEC-020, DEC-028, DEC-033_
 - [ ] T056 [P] [US7] Documentar y preparar la prueba local con Stripe CLI en `specs/001-stripe-payments/contracts/stripe-webhooks.md` y un fixture reutilizable en `test/fixtures/stripe_events/`. — _Refs: NFR-010, DEC-031_
@@ -129,7 +130,7 @@
 
 **Checkpoint de validación Fase 4**
 
-- Checkout crea o reutiliza un PaymentIntent y devuelve `client_secret` sin loguearlo.
+- Checkout crea o reutiliza un pago en el proveedor y devuelve `checkout_token` sin loguearlo.
 - Un usuario con plan activo recibe `ACTIVE_SUBSCRIPTION_EXISTS`.
 - Un webhook con firma inválida responde 400 y no persiste.
 - Un webhook duplicado responde 200 sin doble activación.
@@ -145,7 +146,7 @@
 - [ ] T058 [US1] Retirar `billing_max_invoices_per_rfc` de `src/config/settings.py`, `.env.example` y cualquier uso restante en `src/`. — _Refs: BR-010, BR-011, NFR-012, DEC-007_
 - [ ] T059 [US1] Eliminar código obsoleto de cuota por RFC en `src/infrastructure/repositories/invoice_quota_repository.py`, `src/application/use_cases/initiate_billing_use_case.py` y `src/application/use_cases/submit_receipt_use_case.py`. — _Refs: BR-010, BR-011, FR-018, FR-021, DEC-007_
 - [ ] T060 [US7] Revisar logs y observabilidad en `src/application/use_cases/handle_stripe_webhook_use_case.py`, `src/application/use_cases/create_checkout_use_case.py` y `src/infrastructure/adapters/stripe/` para incluir IDs y resultados sin secretos. — _Refs: NFR-006, NFR-009, FR-047, DEC-030_
-- [ ] T061 [US7] Revisar seguridad de `src/config/settings.py`, `src/infrastructure/adapters/stripe/` y `api/routes/webhooks_api_routes.py`: firma, secretos, `livemode`, body crudo y ausencia de `client_secret` en logs. — _Refs: NFR-001, NFR-006, DEC-020, DEC-030_
+- [ ] T061 [US7] Revisar seguridad de `src/config/settings.py`, `src/infrastructure/adapters/stripe/` y `api/routes/webhooks_api_routes.py`: firma, secretos, validación de entorno, body crudo y ausencia de `checkout_token` en logs. — _Refs: NFR-001, NFR-006, DEC-020, DEC-030_
 - [ ] T062 [P] [US1] Ejecutar y corregir la suite completa de pruebas: `test/domain/`, `test/application/use_cases/`, `test/infrastructure/` y `test/api/`. — _Refs: NFR-010, NFR-011, NFR-014, DEC-031_
 - [ ] T063 [P] [US1] Validar `alembic upgrade head` y `alembic downgrade -1` en una base limpia y documentar el procedimiento en `specs/001-stripe-payments/plan.md`. — _Refs: BR-028, NFR-012, DEC-032_
 - [ ] T064 [P] [US7] Crear el runbook de soporte para `REVIEW`, bloqueo de checkout y revocación manual fuera de la API; no modelar resolución de soporte ni reembolsos en el sistema. — _Refs: BR-019, BR-020, FR-045, FR-046, FR-048, DEC-021, DEC-033_
@@ -156,7 +157,7 @@
 - La suite completa de pruebas pasa.
 - `alembic upgrade head` y `alembic downgrade` se validan en base limpia.
 - No quedan referencias a `billing_max_invoices_per_rfc` ni a la cuota por RFC.
-- No se loguean secretos ni `client_secret`.
+- No se loguean secretos ni `checkout_token`.
 - El webhook de Stripe está documentado y probado con Stripe CLI.
 - El runbook de soporte y el de despliegue/rollback están aprobados.
 - El flujo FREE → pago → ACTIVE → EXPIRED → renovación se prueba de extremo a extremo.

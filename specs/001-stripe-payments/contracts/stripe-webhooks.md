@@ -14,7 +14,7 @@
 | Ruta | `/webhooks/stripe` |
 | Auth | Firma `Stripe-Signature` sobre el body crudo. No usa Bearer. |
 | Content-Type | `application/json` |
-| Idempotencia | `payment_events.provider_event_id` único. |
+| Idempotencia | `(provider, provider_event_id)` único en `payment_events`. |
 | Historias | US7 |
 | Requisitos | FR-036 a FR-047, NFR-001, NFR-002, NFR-014 |
 
@@ -62,7 +62,7 @@ flowchart TD
 ## 4. Idempotencia y reintentos
 
 - Stripe entrega eventos al menos una vez y puede reintentar.
-- La clave de idempotencia es `provider_event_id`.
+- La clave de idempotencia es `(provider, provider_event_id)`.
 - El evento y sus efectos se persisten en la misma transacción:
   - Si el commit es exitoso, el evento queda registrado y no se repite.
   - Si falla, se hace rollback y se responde `500` para que Stripe reintente.
@@ -146,17 +146,21 @@ flowchart TD
 
 ## 7. Manejo de eventos fuera de orden
 
-- Persistir `provider_created_at` de cada evento.
-- Persistir `last_provider_event_at` en el pago.
+- Persistir `occurred_at` de cada evento.
+- Persistir `last_event_at` en el pago.
+- El DTO normalizado traduce `livemode` a `environment` (`LIVE`/`TEST`).
+- El DTO normalizado traduce el tipo de evento a `PaymentEventKind` en memoria; no se persiste.
 - Aplicar un evento solo si es más reciente o si el pago no tiene eventos aplicados.
 - No retroceder desde `SUCCEEDED` ni `CANCELED`.
-- Un `FAILED` puede pasar a `SUCCEEDED` si el evento `succeeded` es más reciente y corresponde al mismo PaymentIntent.
+- Un `FAILED` puede pasar a `SUCCEEDED` si el evento `succeeded` es más reciente y corresponde al mismo pago.
 - Un evento viejo que intenta cambiar un estado terminal se registra como `IGNORED`.
 - Si hay empate de timestamps, usar el orden de llegada y el estado actual para evitar retrocesos.
 
 ## 8. `livemode`
 
-- El evento debe tener el mismo `livemode` que `STRIPE_LIVEMODE`.
+- El adaptador Stripe traduce `livemode` a `PaymentEnvironment` (`true` → `LIVE`, `false` → `TEST`) en el DTO normalizado.
+- La aplicación compara ese entorno con el configurado (`STRIPE_LIVEMODE` convertido a `LIVE`/`TEST`).
+- El evento debe tener el mismo entorno que la configuración.
 - Si no coincide:
   - Responder `200`.
   - Registrar `provider_event_id`, `event_type`, `livemode` y entorno configurado.
@@ -180,7 +184,7 @@ flowchart TD
 
 - No loguear el body completo si contiene datos sensibles.
 - Loguear `provider_event_id`, `event_type`, `payment_id`, `livemode`, resultado y `error_code`.
-- No loguear `client_secret`, llaves ni datos de tarjeta.
+- No loguear `checkout_token` (ni su equivalente crudo `client_secret`), llaves ni datos de tarjeta.
 - Guardar el payload en `payment_events.payload` para auditoría, con acceso restringido.
 - Alertar si hay firma inválida repetida, `livemode` incorrecto o fallos de procesamiento.
 - Mantener el secreto de webhook por entorno; no reutilizar el de producción en test.
