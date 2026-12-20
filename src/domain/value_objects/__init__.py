@@ -6,6 +6,10 @@ from src.domain.value_objects.totals_and_taxes import TotalsAndTaxes
 from src.domain.value_objects.payment_info import PaymentInfo
 from src.domain.value_objects.billing_data import BillingData
 from src.domain.value_objects.billing_failure import BillingFailure
+from src.domain.value_objects.limit_value import LimitValue
+from src.domain.value_objects.price import Price
+from src.domain.value_objects.plan import Plan
+from src.domain.value_objects.plan_offer import PlanOffer
 
 __all__ = [
     "MerchantData",
@@ -16,4 +20,8 @@ __all__ = [
     "PaymentInfo",
     "BillingData",
     "BillingFailure",
+    "LimitValue",
+    "Price",
+    "Plan",
+    "PlanOffer",
 ]
