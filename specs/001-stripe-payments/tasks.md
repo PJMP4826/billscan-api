@@ -47,7 +47,7 @@
 - [x] T013 [US2] Implementar `src/domain/services/catalog_invariants.py` para validar códigos únicos, planes completos, precios y default FREE. — _Refs: BR-001, BR-026, FR-006, NFR-013, DEC-002, DEC-026_
 - [x] T014 [US2] Crear `src/infrastructure/catalog/plan_catalog_data.py` con los planes, precios y límites acordados. — _Refs: BR-001 a BR-006, FR-005, DEC-003, DEC-005_
 - [x] T015 [US2] Crear `src/infrastructure/adapters/catalog/hardcoded_plan_catalog_adapter.py` que valide el catálogo al construirse. — _Refs: BR-026, FR-005, FR-006, NFR-013, DEC-002, DEC-026_
-- [x] T016 [US2] Crear `src/domain/ports/plan_catalog_port.py`, `clock_port.py`, `payment_gateway_port.py` y `payment_webhook_handler_port.py` con las operaciones de catálogo, reloj y pagos agnósticas al proveedor. — _Refs: FR-005, FR-012, FR-036, DEC-002, DEC-006_
+- [x] T016 [US2] Crear `src/domain/ports/plan_catalog_port.py`, `payment_gateway_port.py` y `payment_webhook_handler_port.py` con las operaciones de catálogo y pagos agnósticas al proveedor. — _Refs: FR-005, FR-012, FR-036, DEC-002, DEC-006_
 - [x] T017 [P] [US2] Crear pruebas unitarias en `test/domain/test_plan_catalog.py`, `test/domain/test_limit_value.py` y `test/domain/test_price.py`. — _Refs: BR-001 a BR-007, FR-005, NFR-010, DEC-003, DEC-004, DEC-026_
 - [x] T018 [P] [US3] Crear pruebas unitarias en `test/domain/test_period_calculator.py` para 31 de enero, 29 de febrero y meses de 30 días. — _Refs: BR-016, BR-017, FR-012, NFR-010, DEC-006_
 

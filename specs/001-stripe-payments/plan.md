@@ -65,7 +65,6 @@ src/infrastructure
 ### 2.3 Dependencias entre componentes
 
 - `PlanCatalogPort` alimenta checkout, suscripción y cálculo de límites.
-- `ClockPort` permite probar expiración y cálculo de periodos.
 - `SubscriptionRepository` y `PaymentRepository` comparten el UoW de pagos/suscripciones.
 - `InvoiceQuotaRepository` y `FreeRfcClaimRepository` comparten la transacción de reserva.
 - `PaymentGatewayPort` abstrae la creación de pagos en el proveedor.
@@ -115,7 +114,7 @@ src/infrastructure
 | Value objects | `src/domain/value_objects/limit_value.py`, `price.py`, `plan.py`, `plan_offer.py` |
 | Entidades | `src/domain/entities/user_subscription.py`, `payment.py`, `payment_event.py`, `free_rfc_claim.py` |
 | Servicios de dominio | `src/domain/services/period_calculator.py`, `catalog_invariants.py`, `entitlement_policy.py` |
-| Puertos | `src/domain/ports/plan_catalog_port.py`, `clock_port.py`, `payment_gateway_port.py`, `payment_webhook_handler_port.py`, `repositories/user_subscription_repository_port.py`, `payment_repository_port.py`, `payment_event_repository_port.py`, `free_rfc_claim_repository_port.py`, `unit_of_work_port.py` |
+| Puertos | `src/domain/ports/plan_catalog_port.py`, `payment_gateway_port.py`, `payment_webhook_handler_port.py`, `repositories/user_subscription_repository_port.py`, `payment_repository_port.py`, `payment_event_repository_port.py`, `free_rfc_claim_repository_port.py`, `unit_of_work_port.py` |
 | Mappers | `src/application/mappers/payment_webhook_mapper.py`, `payment_checkout_mapper.py`, `src/infrastructure/mappers/stripe_webhook_mapper.py` |
 | Catálogo | `src/infrastructure/catalog/plan_catalog_data.py`, `src/infrastructure/adapters/catalog/hardcoded_plan_catalog_adapter.py` |
 | Repositorios | `src/infrastructure/repositories/user_subscription_repository.py`, `payment_repository.py`, `payment_event_repository.py`, `free_rfc_claim_repository.py` |
@@ -190,7 +189,7 @@ Modelar planes, límites, precios, periodicidad, estados y cálculo de periodos 
 - Mappers `PaymentWebhookMapper`, `PaymentCheckoutMapper` y `StripeWebhookMapper`.
 - `PeriodCalculator` con aniversario exacto, timezone y clamp de fin de mes.
 - `catalog_invariants` y `HardcodedPlanCatalogAdapter`.
-- `PlanCatalogPort`, `ClockPort`, `PaymentGatewayPort`, `PaymentWebhookHandlerPort` y puertos de repositorios.
+- `PlanCatalogPort`, `PaymentGatewayPort`, `PaymentWebhookHandlerPort` y puertos de repositorios.
 - Validación de catálogo al construir el adaptador.
 - Pruebas unitarias de dominio y catálogo.
 
