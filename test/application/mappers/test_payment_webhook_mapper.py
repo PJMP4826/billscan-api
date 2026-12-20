@@ -45,6 +45,7 @@ def test_mapper_rejects_invalid_domain_event():
         kind=PaymentEventKind.PAYMENT_SUCCEEDED,
         occurred_at=T0,
         environment=PaymentEnvironment.TEST,
+        payload={},
     )
 
     with pytest.raises(ValueError, match="provider_event_id"):
