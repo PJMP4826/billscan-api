@@ -83,15 +83,15 @@ class StripeGateway(PaymentGatewayPort):
             )
         except _DEFINITIVE_ERRORS as exc:
             raise PaymentProviderError(
-                failure_code=_sanitize(exc.code, 100),
-                failure_message=_sanitize(str(exc)),
+                error_code=_sanitize(exc.code, 100),
+                details={"failure_message": _sanitize(str(exc))},
             ) from exc
         except stripe.StripeError as exc:
             # Error del SDK no clasificado: se trata como ambiguo para no
             # marcar FAILED un pago que pudo crearse en Stripe.
             raise PaymentProviderError(
-                failure_code=_sanitize(exc.code, 100),
-                failure_message=_sanitize(str(exc)),
+                error_code=_sanitize(exc.code, 100),
+                details={"failure_message": _sanitize(str(exc))},
             ) from exc
 
         provider_payment_id = intent.id
@@ -102,8 +102,10 @@ class StripeGateway(PaymentGatewayPort):
                 request.payment_id,
             )
             raise PaymentProviderError(
-                failure_code="incomplete_payment_intent",
-                failure_message="Respuesta incompleta del proveedor.",
+                error_code="INCOMPLETE_PAYMENT_INTENT",
+                details={
+                    "failure_message": "Respuesta incompleta del proveedor."
+                },
             )
 
         logger.info(
