@@ -10,7 +10,7 @@ def test_build_quota_message_when_quota_is_exhausted():
     )
 
     assert message == (
-        "Ya usaste 3 de 3 facturas gratis de este RFC; "
+        "Ya usaste 3 de 3 facturas gratis; "
         "tu solicitud de 1 factura gratis no se procesó."
     )
 
@@ -22,7 +22,7 @@ def test_build_quota_message_when_partial_quota_remains_singular():
 
     assert message == (
         "Tu solicitud de 2 facturas gratis excede el límite: "
-        "solo te queda 1 factura gratis en este RFC "
+        "solo te queda 1 factura gratis "
         "(2 de 3 usadas). Reduce el lote a 1."
     )
 
@@ -34,7 +34,7 @@ def test_build_quota_message_when_partial_quota_remains_plural():
 
     assert message == (
         "Tu solicitud de 5 facturas gratis excede el límite: "
-        "solo te quedan 4 facturas gratis en este RFC "
+        "solo te quedan 4 facturas gratis "
         "(1 de 5 usadas). Reduce el lote a 4."
     )
 
@@ -45,7 +45,7 @@ def test_build_quota_message_when_batch_exceeds_limit_without_usage():
     )
 
     assert message == (
-        "El máximo es 3 facturas gratis por RFC y solicitaste 5. "
+        "El máximo es 3 facturas gratis y solicitaste 5. "
         "Reduce el lote a 3."
     )
 
@@ -55,7 +55,7 @@ def test_build_quota_message_when_limit_is_zero():
         limit=0, used=0, requested=1, remaining=0
     )
 
-    assert message == "Este RFC no tiene facturas gratis disponibles."
+    assert message == "No tienes facturas gratis disponibles."
 
 
 def test_build_quota_message_uses_custom_quota_label():
@@ -68,7 +68,7 @@ def test_build_quota_message_uses_custom_quota_label():
     )
 
     assert message == (
-        "Ya usaste 3 de 3 facturas de tu plan de este RFC; "
+        "Ya usaste 3 de 3 facturas de tu plan; "
         "tu solicitud de 1 factura de tu plan no se procesó."
     )
 

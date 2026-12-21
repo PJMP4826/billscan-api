@@ -24,30 +24,30 @@ def build_quota_message(
     requested_count = f"{requested} {_invoice_phrase(requested, quota_label)}"
 
     if limit <= 0:
-        return f"Este RFC no tiene {_invoice_phrase(2, quota_label)} disponibles."
+        return f"No tienes {_invoice_phrase(2, quota_label)} disponibles."
 
     if remaining <= 0:
         return (
             f"Ya usaste {used} de {limit} "
-            f"{_invoice_phrase(limit, quota_label)} de este RFC; "
+            f"{_invoice_phrase(limit, quota_label)}; "
             f"tu solicitud de {requested_count} no se procesó."
         )
 
     if used == 0:
         return (
-            f"El máximo es {limit} {_invoice_phrase(limit, quota_label)} por RFC "
+            f"El máximo es {limit} {_invoice_phrase(limit, quota_label)} "
             f"y solicitaste {requested}. Reduce el lote a {limit}."
         )
 
     return (
         f"Tu solicitud de {requested_count} excede el límite: "
-        f"{_availability_phrase(remaining, quota_label)} en este RFC "
+        f"{_availability_phrase(remaining, quota_label)} "
         f"({used} de {limit} usadas). Reduce el lote a {remaining}."
     )
 
 
 class InvoiceQuotaExceededError(ConflictError):
-    """El RFC ya consumió todas las facturas permitidas."""
+    """El usuario ya consumió las facturas permitidas de su plan o periodo."""
 
     default_error_code = "INVOICE_QUOTA_EXCEEDED"
 

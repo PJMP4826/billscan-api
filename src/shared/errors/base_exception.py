@@ -145,6 +145,25 @@ class ConflictError(BaseAppException):
         )
 
 
+class ForbiddenError(BaseAppException):
+    http_status = 403
+    default_error_code = "FORBIDDEN"
+    default_title = "Forbidden"
+    is_public = True
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        error_code: Optional[str] = None,
+        details: Optional[Dict[str, Any]] = None,
+        **kwargs: Any,
+    ) -> None:
+        super().__init__(
+            message, error_code=error_code, details=details, **kwargs
+        )
+
+
 class UnprocessableEntityError(BaseAppException):
     http_status = 422
     default_error_code = "UNPROCESSABLE_ENTITY"
