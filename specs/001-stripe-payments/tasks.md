@@ -93,13 +93,13 @@
 
 ## Fase 3 — API de planes y suscripción
 
-- [ ] T035 [US6] Crear `src/application/dtos/plan_dto.py` y `src/application/dtos/subscription_dto.py` con las formas de respuesta acordadas, sin `rfcs` ni features. — _Refs: BR-007, BR-029, FR-030, FR-031, FR-034, FR-035, DEC-023, DEC-025_
-- [ ] T036 [US6] Implementar `src/application/use_cases/list_plans_use_case.py` usando el catálogo y el orden de planes. — _Refs: FR-005, FR-030, DEC-002, DEC-003_
-- [ ] T037 [US6] Implementar `src/application/use_cases/get_subscription_use_case.py` para FREE con fechas nulas, pagado activo usando `user_subscriptions.contracted_invoices_limit`, y vencido con `plan: null`, `status: EXPIRED`, `plan_code` y `limits: {}`. — _Refs: BR-010, BR-011, BR-013, BR-027, BR-029, BR-031, FR-031, FR-032, FR-033, FR-034, FR-049, DEC-023, DEC-027, DEC-034_
-- [ ] T038 [US6] Crear `api/http/controllers/list_plans_controller.py` y `api/http/controllers/get_subscription_controller.py` con el envelope `status/data`. — _Refs: FR-030, FR-031, DEC-023_
-- [ ] T039 [US6] Registrar `GET /api/plans` y `GET /api/subscription` en `api/routes/http_api_routes.py`, con auth Clerk. — _Refs: FR-030, FR-031, DEC-023, DEC-024_
-- [ ] T040 [P] [US6] Crear pruebas de contrato en `test/api/test_plans_api.py` y `test/api/test_subscription_api.py` para FREE, pagado y vencido. — _Refs: FR-030, FR-031, FR-032, FR-033, FR-034, FR-035, NFR-010, DEC-023, DEC-025_
-- [ ] T041 [US6] Mapear errores de catálogo y suscripción a `PLAN_CATALOG_ERROR`, `SUBSCRIPTION_READ_ERROR` y `PLAN_NOT_FOUND_IN_CATALOG` en los controladores/rutas. — _Refs: BR-030, FR-006, DEC-024_
+- [x] T035 [US6] Crear `src/application/dtos/plan_dto.py` y `src/application/dtos/subscription_dto.py` con las formas de respuesta acordadas, sin `rfcs` ni features. — _Refs: BR-007, BR-029, FR-030, FR-031, FR-034, FR-035, DEC-023, DEC-025_
+- [x] T036 [US6] Implementar `src/application/use_cases/list_plans_use_case.py` usando el catálogo y el orden de planes. — _Refs: FR-005, FR-030, DEC-002, DEC-003_
+- [x] T037 [US6] Implementar `src/application/use_cases/get_subscription_use_case.py` para FREE con fechas nulas, pagado activo usando `user_subscriptions.contracted_invoices_limit`, y vencido con `plan: null`, `status: EXPIRED`, `plan_code` y `limits: {}`. — _Refs: BR-010, BR-011, BR-013, BR-027, BR-029, BR-031, FR-031, FR-032, FR-033, FR-034, FR-049, DEC-023, DEC-027, DEC-034_
+- [x] T038 [US6] Crear `api/http/controllers/list_plans_controller.py` y `api/http/controllers/get_subscription_controller.py` con el envelope `status/data`. — _Refs: FR-030, FR-031, DEC-023_
+- [x] T039 [US6] Registrar `GET /api/plans` como público y `GET /api/subscription` con auth Clerk en `api/routes/http_api_routes.py`. — _Refs: FR-030, FR-031, DEC-023, DEC-024_
+- [x] T040 [P] [US6] Crear pruebas de contrato en `test/api/test_plans_api.py` (incluyendo acceso público) y `test/api/test_subscription_api.py` para FREE, pagado y vencido. — _Refs: FR-030, FR-031, FR-032, FR-033, FR-034, FR-035, NFR-010, DEC-023, DEC-025_
+- [x] T041 [US6] Mapear errores de catálogo y suscripción a `PLAN_CATALOG_ERROR`, `SUBSCRIPTION_READ_ERROR` y `PLAN_NOT_FOUND_IN_CATALOG` en los controladores/rutas. — _Refs: BR-030, FR-006, DEC-024_
 
 **Checkpoint de validación Fase 3**
 
