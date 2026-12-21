@@ -1,0 +1,25 @@
+{
+    "api_version": "2026-02-25.clover",
+    "created": 0,
+    "data": {
+        "object": {
+            "amount": 9900,
+            "amount_received": 9900,
+            "client_secret": "pi_test_123_secret_abc",
+            "currency": "mxn",
+            "id": "pi_test_123",
+            "last_payment_error": null,
+            "metadata": {
+                "payment_id": "1",
+                "plan_code": "emprendedor",
+                "user_id": "user_123"
+            },
+            "object": "payment_intent",
+            "status": "succeeded"
+        }
+    },
+    "id": "evt_test_succeeded_1",
+    "livemode": false,
+    "object": "event",
+    "type": "payment_intent.succeeded"
+}
