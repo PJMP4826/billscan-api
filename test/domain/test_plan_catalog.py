@@ -13,7 +13,12 @@ from src.domain.value_objects.price import Price
 from src.infrastructure.adapters.catalog.hardcoded_plan_catalog_adapter import (
     HardcodedPlanCatalogAdapter,
 )
-from src.infrastructure.catalog.plan_catalog_data import PLAN_OFFERS
+from src.infrastructure.catalog.plan_catalog_data import (
+    COMMON_FEATURES,
+    FREE_FEATURES,
+    PAID_FEATURES,
+    PLAN_OFFERS,
+)
 
 EXPECTED_CATALOG = [
     (PlanCode.FREE, "Prueba gratis", PlanPeriodicity.LIFETIME, 3, None),
@@ -135,9 +140,42 @@ def test_free_offer_rejects_price():
     free_plan = PLAN_OFFERS[0].plan
 
     with pytest.raises(ValueError, match="must not have a price"):
-        PlanOffer(plan=free_plan, price=Price(9_900))
+        PlanOffer(
+            plan=free_plan,
+            description="Plan gratuito",
+            price=Price(9_900),
+        )
     with pytest.raises(ValueError, match="must have a price"):
-        PlanOffer(plan=paid_plan, price=None)
+        PlanOffer(
+            plan=paid_plan,
+            description="Plan de pago",
+            price=None,
+        )
+
+
+def test_plan_offer_requires_non_empty_description():
+    with pytest.raises(ValueError, match="description must not be empty"):
+        PlanOffer(
+            plan=PLAN_OFFERS[0].plan,
+            description=" ",
+        )
+
+
+def test_catalog_assigns_common_features_and_plan_specific_features():
+    assert PLAN_OFFERS[0].features == FREE_FEATURES
+    assert FREE_FEATURES[-len(COMMON_FEATURES):] == COMMON_FEATURES
+    assert all(offer.features == PAID_FEATURES for offer in PLAN_OFFERS[1:])
+    assert "Respuesta de facturación en minutos" in COMMON_FEATURES
+
+
+def test_catalog_has_a_description_for_each_plan():
+    assert [offer.description for offer in PLAN_OFFERS] == [
+        "Para probar la facturación de tus primeros tickets.",
+        "Ideal para empezar a automatizar tu facturación.",
+        "Para negocios con facturación frecuente.",
+        "Para negocios que necesitan facturar más cada mes.",
+        "Para operaciones con un alto volumen de facturas.",
+    ]
 
 
 @pytest.mark.parametrize(
@@ -166,5 +204,5 @@ def test_plan_model_does_not_expose_features_or_rfcs():
 
     assert "features" not in plan_fields
     assert "rfcs" not in plan_fields
-    assert "features" not in offer_fields
+    assert "features" in offer_fields
     assert "rfcs" not in offer_fields

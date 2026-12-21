@@ -9,20 +9,29 @@ from src.domain.value_objects.price import Price
 
 @dataclass(frozen=True)
 class PlanOffer:
-    """Oferta comercial: un `Plan` más su precio.
+    """Oferta comercial: un `Plan`, su precio y sus descripciones de features.
 
     El plan gratuito no tiene precio; todos los planes pagados deben tenerlo.
     Esta es la forma que consume el catálogo y el checkout.
     """
 
     plan: Plan
+    description: str
     price: Price | None = None
+    features: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if not isinstance(self.plan, Plan): # type: ignore
             raise ValueError(
                 f"plan must be a Plan, got {type(self.plan).__name__}."
             )
+        if not isinstance(self.description, str) or not self.description.strip(): # type: ignore
+            raise ValueError("description must not be empty.")
+        if not isinstance(self.features, tuple) or not all( # type: ignore
+            isinstance(feature, str) and feature.strip() # type: ignore
+            for feature in self.features
+        ):
+            raise ValueError("features must be a tuple of non-empty strings.")
         if self.plan.periodicity is PlanPeriodicity.LIFETIME and self.price is not None:
             raise ValueError("The FREE plan must not have a price.")
         if self.plan.periodicity is PlanPeriodicity.MONTHLY and self.price is None:
