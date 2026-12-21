@@ -1,5 +1,6 @@
 from dataclasses import dataclass, field
 from datetime import datetime
+from typing import Any
 
 from src.domain.enums.payment_environment import PaymentEnvironment
 from src.domain.enums.payment_event_outcome import PaymentEventOutcome
@@ -59,7 +60,7 @@ class PaymentEvent:
     event_type: str
     occurred_at: datetime
     environment: PaymentEnvironment
-    payload: dict = field(default_factory=dict) # type: ignore
+    payload: dict[str, Any] = field(default_factory=dict) # type: ignore
     payment_id: int | None = None
     outcome: PaymentEventOutcome = PaymentEventOutcome.RECEIVED
     received_at: datetime | None = None

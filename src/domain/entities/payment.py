@@ -1,5 +1,6 @@
 from dataclasses import dataclass, field
 from datetime import datetime
+from typing import Any
 
 from src.domain.enums.payment_provider import PaymentProvider
 from src.domain.enums.payment_status import PaymentStatus
@@ -62,7 +63,7 @@ class Payment:
     idempotency_key: str | None = None
     failure_code: str | None = None
     failure_message: str | None = None
-    metadata: dict = field(default_factory=dict) # type: ignore
+    metadata: dict[str, Any] = field(default_factory=dict) # type: ignore
     period_start: datetime | None = None
     period_end: datetime | None = None
     last_event_at: datetime | None = None
