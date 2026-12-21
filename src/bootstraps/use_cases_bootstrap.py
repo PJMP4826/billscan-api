@@ -412,6 +412,23 @@ def get_list_plans_use_case():
     return ListPlansUseCase(plan_catalog=get_plan_catalog())
 
 
+def get_get_subscription_use_case():
+    from src.application.use_cases.get_subscription_use_case import (
+        GetSubscriptionUseCase,
+    )
+    from src.bootstraps.services.infrastructure_bootstrap_services import (
+        get_plan_catalog,
+    )
+    from src.domain.services.entitlement_policy import EntitlementPolicy
+    from .repositories.repositories_bootstrap import get_sql_unit_of_work
+
+    return GetSubscriptionUseCase(
+        unit_of_work_factory=get_sql_unit_of_work,
+        entitlement_policy=EntitlementPolicy(),
+        plan_catalog=get_plan_catalog(),
+    )
+
+
 def get_ensure_user_use_case():
     from src.application.use_cases.ensure_user_exists_use_case import (
         EnsureUserExistsUseCase,

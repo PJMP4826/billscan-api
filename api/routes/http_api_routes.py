@@ -242,6 +242,17 @@ async def list_plans():
     return await controller.handle()
 
 
+@router.get("/subscription")
+async def get_subscription(user_id: UserId = Depends(get_current_user_id)):
+    """Devuelve el plan, estado, fechas y consumo del usuario autenticado."""
+    from api.http.controllers.get_subscription_controller import (
+        GetSubscriptionController,
+    )
+
+    controller = GetSubscriptionController()
+    return await controller.handle(user_id=user_id)
+
+
 @router.get("/reporting/recent-activity")
 async def get_recent_activity(
     user_id: UserId = Depends(get_current_user_id),
