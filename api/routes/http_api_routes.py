@@ -233,6 +233,15 @@ async def unregister_push_token(
     return await controller.handle(user_id=user_id, token=token)
 
 
+@router.get("/plans")
+async def list_plans():
+    """Devuelve el catálogo de planes disponibles para la UI."""
+    from api.http.controllers.list_plans_controller import ListPlansController
+
+    controller = ListPlansController()
+    return await controller.handle()
+
+
 @router.get("/reporting/recent-activity")
 async def get_recent_activity(
     user_id: UserId = Depends(get_current_user_id),

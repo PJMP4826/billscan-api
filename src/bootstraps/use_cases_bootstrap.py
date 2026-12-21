@@ -403,6 +403,15 @@ def get_receive_facturagpt_webhook_use_case(background_tasks: BackgroundTasks):
     )
 
 
+def get_list_plans_use_case():
+    from src.application.use_cases.list_plans_use_case import ListPlansUseCase
+    from src.bootstraps.services.infrastructure_bootstrap_services import (
+        get_plan_catalog,
+    )
+
+    return ListPlansUseCase(plan_catalog=get_plan_catalog())
+
+
 def get_ensure_user_use_case():
     from src.application.use_cases.ensure_user_exists_use_case import (
         EnsureUserExistsUseCase,
