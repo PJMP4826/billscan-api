@@ -20,7 +20,7 @@ class PaymentRepositoryPort(ABC):
 
         La metadata persistida debe incluir `payment_id`, `user_id` y
         `plan_code`: es el fallback para recuperar el pago desde un webhook
-        si se perdió la respuesta del proveedor al crear el PaymentIntent.
+        si se perdió la respuesta del proveedor al crear el pago remoto.
         """
         pass
 
@@ -58,7 +58,7 @@ class PaymentRepositoryPort(ABC):
 
         Un pago sin `provider_payment_id` se considera reutilizable aunque
         haya vencido el TTL: la creación en el proveedor quedó ambigua y
-        crear otro pago podría duplicar el PaymentIntent. Se recupera
+        crear otro pago podría duplicar el cobro. Se recupera
         reintentando con la misma `idempotency_key` persistida.
         """
         pass
