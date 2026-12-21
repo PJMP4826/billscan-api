@@ -1,4 +1,9 @@
+from contextlib import asynccontextmanager
+from datetime import datetime
+from typing import AsyncGenerator
+
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncConnection
 
 from src.config.logger import logger
 from src.domain.enums.invoice_quota_status import InvoiceQuotaStatus
@@ -17,30 +22,58 @@ _IN_USE_STATUSES = (
 
 
 class InvoiceQuotaRepository(InvoiceQuotaRepositoryPort):
-    """Repositorio de cuota de facturas por RFC.
+    """Repositorio de cuota de facturas por usuario y periodo.
 
-    La reserva se hace dentro de una transacción con un advisory lock por
-    ``rfc_hash`` para que dos jobs concurrentes del mismo RFC no pasen ambos
-    la validación del límite.
+    La reserva usa un advisory lock por usuario+periodo para que solicitudes
+    concurrentes no pasen ambas la validación del límite. El índice único de
+    ``receipt_id`` garantiza idempotencia ante reintentos del mismo recibo.
     """
 
-    def __init__(self, manager: SQLDatabaseConnectionManager) -> None:
+    def __init__(
+        self,
+        manager: SQLDatabaseConnectionManager,
+        connection: AsyncConnection | None = None,
+    ) -> None:
         self._db_manager = manager
+        self._connection = connection
+
+    @asynccontextmanager
+    async def _transaction(self) -> AsyncGenerator[AsyncConnection, None]:
+        if self._connection is not None:
+            yield self._connection
+            return
+        async with self._db_manager.engine.begin() as conn:
+            yield conn
 
     async def try_reserve(
-        self, receipt_id: int, rfc_hash: str, max_invoices: int
+        self,
+        *,
+        user_id: str,
+        period_start: datetime | None,
+        rfc_hash: str,
+        receipt_id: int,
+        max_invoices: int,
     ) -> bool:
-        if max_invoices <= 0:
-            return False
-
+        lock_key = (
+            f"invoice-quota:{user_id}:"
+            f"{period_start.isoformat() if period_start is not None else 'free'}"
+        )
+        params = {
+            "user_id": user_id,
+            "period_start": period_start,
+            "rfc_hash": rfc_hash,
+            "receipt_id": receipt_id,
+            "reserved": InvoiceQuotaStatus.RESERVED.value,
+            "consumed": InvoiceQuotaStatus.CONSUMED.value,
+        }
         try:
-            async with self._db_manager.engine.begin() as conn:
+            async with self._transaction() as conn:
                 await conn.execute(
                     text(
                         "SELECT pg_advisory_xact_lock("
-                        "hashtextextended(:rfc_hash, 0));"
+                        "hashtextextended(:lock_key, 0));"
                     ),
-                    {"rfc_hash": rfc_hash},
+                    {"lock_key": lock_key},
                 )
 
                 existing = (
@@ -53,46 +86,67 @@ class InvoiceQuotaRepository(InvoiceQuotaRepositoryPort):
                     )
                 ).first()
 
-                # Reintento del mismo ticket: ya tenía cupo, no consume otro.
                 if existing is not None and existing[0] in _IN_USE_STATUSES:
                     return True
+
+                if max_invoices <= 0:
+                    return False
 
                 used = (
                     await conn.execute(
                         text(
                             "SELECT COUNT(*) FROM invoice_quota_usages "
-                            "WHERE rfc_hash = :rfc_hash "
+                            "WHERE user_id = :user_id "
+                            "AND period_start IS NOT DISTINCT FROM "
+                            "CAST(:period_start AS TIMESTAMP WITH TIME ZONE) "
                             "AND status IN (:reserved, :consumed);"
                         ),
-                        {
-                            "rfc_hash": rfc_hash,
-                            "reserved": InvoiceQuotaStatus.RESERVED.value,
-                            "consumed": InvoiceQuotaStatus.CONSUMED.value,
-                        },
+                        params,
                     )
                 ).scalar_one()
 
                 if int(used) >= max_invoices:
-                    # No se escribe nada: el commit de este bloque es inocuo.
                     return False
 
-                await conn.execute(
-                    text(
-                        """
-                        INSERT INTO invoice_quota_usages (rfc_hash, receipt_id, status)
-                        VALUES (:rfc_hash, :receipt_id, :reserved)
-                        ON CONFLICT (receipt_id) DO UPDATE
-                        SET rfc_hash = EXCLUDED.rfc_hash,
-                            status = :reserved;
-                        """
-                    ),
-                    {
-                        "rfc_hash": rfc_hash,
-                        "receipt_id": receipt_id,
-                        "reserved": InvoiceQuotaStatus.RESERVED.value,
-                    },
-                )
+                if existing is None:
+                    await conn.execute(
+                        text(
+                            """
+                            INSERT INTO invoice_quota_usages (
+                                user_id,
+                                period_start,
+                                rfc_hash,
+                                receipt_id,
+                                status
+                            )
+                            VALUES (
+                                :user_id,
+                                CAST(:period_start AS TIMESTAMP WITH TIME ZONE),
+                                :rfc_hash,
+                                :receipt_id,
+                                :reserved
+                            );
+                            """
+                        ),
+                        params,
+                    )
+                else:
+                    await conn.execute(
+                        text(
+                            """
+                            UPDATE invoice_quota_usages
+                            SET user_id = :user_id,
+                                period_start = CAST(:period_start AS TIMESTAMP WITH TIME ZONE),
+                                rfc_hash = :rfc_hash,
+                                status = :reserved
+                            WHERE receipt_id = :receipt_id;
+                            """
+                        ),
+                        params,
+                    )
                 return True
+        except PostgresDBException:
+            raise
         except Exception as exc:
             logger.error(
                 "Error al reservar cuota de facturación (receipt_id=%s): %s",
@@ -104,48 +158,94 @@ class InvoiceQuotaRepository(InvoiceQuotaRepositoryPort):
             ) from exc
 
     async def release(self, receipt_id: int) -> None:
-        sql = """
-            UPDATE invoice_quota_usages
-            SET status = :released
-            WHERE receipt_id = :receipt_id
-              AND status <> :consumed;
-        """
-        await self._db_manager.execute_statement(
-            sql,
-            {
-                "receipt_id": receipt_id,
-                "released": InvoiceQuotaStatus.RELEASED.value,
-                "consumed": InvoiceQuotaStatus.CONSUMED.value,
-            },
-        )
+        try:
+            async with self._transaction() as conn:
+                await conn.execute(
+                    text(
+                        """
+                        UPDATE invoice_quota_usages
+                        SET status = :released
+                        WHERE receipt_id = :receipt_id
+                          AND status <> :consumed;
+                        """
+                    ),
+                    {
+                        "receipt_id": receipt_id,
+                        "released": InvoiceQuotaStatus.RELEASED.value,
+                        "consumed": InvoiceQuotaStatus.CONSUMED.value,
+                    },
+                )
+        except PostgresDBException:
+            raise
+        except Exception as exc:
+            logger.error(
+                "Error al liberar cuota de facturación (receipt_id=%s): %s",
+                receipt_id,
+                exc,
+            )
+            raise PostgresDBException(
+                "Error al liberar cuota de facturación"
+            ) from exc
 
     async def mark_consumed(self, receipt_id: int) -> None:
-        sql = """
-            UPDATE invoice_quota_usages
-            SET status = :consumed
-            WHERE receipt_id = :receipt_id;
-        """
-        await self._db_manager.execute_statement(
-            sql,
-            {
-                "receipt_id": receipt_id,
-                "consumed": InvoiceQuotaStatus.CONSUMED.value,
-            },
-        )
+        try:
+            async with self._transaction() as conn:
+                await conn.execute(
+                    text(
+                        """
+                        UPDATE invoice_quota_usages
+                        SET status = :consumed
+                        WHERE receipt_id = :receipt_id;
+                        """
+                    ),
+                    {
+                        "receipt_id": receipt_id,
+                        "consumed": InvoiceQuotaStatus.CONSUMED.value,
+                    },
+                )
+        except PostgresDBException:
+            raise
+        except Exception as exc:
+            logger.error(
+                "Error al marcar cuota consumida (receipt_id=%s): %s",
+                receipt_id,
+                exc,
+            )
+            raise PostgresDBException(
+                "Error al marcar cuota consumida"
+            ) from exc
 
-    async def count_in_use(self, rfc_hash: str) -> int:
-        sql = """
-            SELECT COUNT(*)
-            FROM invoice_quota_usages
-            WHERE rfc_hash = :rfc_hash
-              AND status IN (:reserved, :consumed);
-        """
-        count = await self._db_manager.execute_sql_query_fetch_one(
-            sql,
-            {
-                "rfc_hash": rfc_hash,
-                "reserved": InvoiceQuotaStatus.RESERVED.value,
-                "consumed": InvoiceQuotaStatus.CONSUMED.value,
-            },
-        )
-        return int(count) if count is not None else 0
+    async def count_in_use(
+        self, *, user_id: str, period_start: datetime | None
+    ) -> int:
+        params = {
+            "user_id": user_id,
+            "period_start": period_start,
+            "reserved": InvoiceQuotaStatus.RESERVED.value,
+            "consumed": InvoiceQuotaStatus.CONSUMED.value,
+        }
+        try:
+            async with self._transaction() as conn:
+                result = await conn.execute(
+                    text(
+                        """
+                        SELECT COUNT(*)
+                        FROM invoice_quota_usages
+                        WHERE user_id = :user_id
+                          AND period_start IS NOT DISTINCT FROM
+                              CAST(:period_start AS TIMESTAMP WITH TIME ZONE)
+                          AND status IN (:reserved, :consumed);
+                        """
+                    ),
+                    params,
+                )
+                return int(result.scalar_one())
+        except PostgresDBException:
+            raise
+        except Exception as exc:
+            logger.error(
+                "Error al contar cuota en uso (user_id=%s): %s", user_id, exc
+            )
+            raise PostgresDBException(
+                "Error al contar cuota de facturación"
+            ) from exc
