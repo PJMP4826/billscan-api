@@ -20,6 +20,7 @@ def _pending_payment(provider: PaymentProvider = PaymentProvider.STRIPE) -> Paym
     return Payment(
         plan_code=PlanCode.EMPRENDEDOR,
         amount_centavos=9_900,
+        contracted_invoices_limit=10,
         provider=provider,
     )
 
@@ -29,6 +30,7 @@ def test_payment_starts_pending_and_uses_mxn():
 
     assert payment.status is PaymentStatus.PENDING
     assert payment.currency == "mxn"
+    assert payment.contracted_invoices_limit == 10
     assert payment.provider is PaymentProvider.STRIPE
     assert payment.provider_payment_id is None
     assert payment.checkout_token is None
@@ -40,6 +42,7 @@ def test_payment_accepts_any_configured_provider():
     payment = Payment(
         plan_code=PlanCode.PRO,
         amount_centavos=65_900,
+        contracted_invoices_limit=80,
         provider="google_play_billing",
     )
 
@@ -51,14 +54,27 @@ def test_payment_rejects_free_plan_or_invalid_amount():
         Payment(
             plan_code=PlanCode.FREE,
             amount_centavos=9_900,
+            contracted_invoices_limit=10,
             provider=PaymentProvider.STRIPE,
         )
     with pytest.raises(ValueError):
         Payment(
             plan_code=PlanCode.PRO,
             amount_centavos=0,
+            contracted_invoices_limit=80,
             provider=PaymentProvider.STRIPE,
         )
+
+
+def test_payment_rejects_invalid_contracted_invoices_limit():
+    for invalid_limit in (0, -1, True):
+        with pytest.raises(ValueError):
+            Payment(
+                plan_code=PlanCode.PRO,
+                amount_centavos=65_900,
+                contracted_invoices_limit=invalid_limit,
+                provider=PaymentProvider.STRIPE,
+            )
 
 
 def test_payment_rejects_unsupported_currency_or_provider():
@@ -66,6 +82,7 @@ def test_payment_rejects_unsupported_currency_or_provider():
         Payment(
             plan_code=PlanCode.PRO,
             amount_centavos=9_900,
+            contracted_invoices_limit=80,
             provider=PaymentProvider.STRIPE,
             currency="usd",
         )
@@ -73,6 +90,7 @@ def test_payment_rejects_unsupported_currency_or_provider():
         Payment(
             plan_code=PlanCode.PRO,
             amount_centavos=9_900,
+            contracted_invoices_limit=80,
             provider="paypal",
         )
 

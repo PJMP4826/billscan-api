@@ -40,6 +40,8 @@ def _validate_checkout_token(value: str) -> str:
 class Payment:
     """Intento de pago de un plan pagado a través de un proveedor de pagos.
 
+    `contracted_invoices_limit` es el snapshot del límite contratado al crear el pago; no
+    se recalcula desde el catálogo después de la compra.
     `SUCCEEDED` y `CANCELED` son estados terminales (no retroceden).
     `FAILED` puede pasar a `SUCCEEDED` si un evento más reciente del mismo
     pago lo confirma. `REVIEW` es terminal en el MVP.
@@ -50,6 +52,7 @@ class Payment:
 
     plan_code: PlanCode
     amount_centavos: int
+    contracted_invoices_limit: int
     provider: PaymentProvider
     user_id: str | None = None
     currency: str = _ALLOWED_CURRENCY
@@ -86,6 +89,17 @@ class Payment:
         if self.amount_centavos <= 0:
             raise ValueError(
                 f"amount_centavos must be positive, got {self.amount_centavos}."
+            )
+
+        if isinstance(self.contracted_invoices_limit, bool) or not isinstance(
+            self.contracted_invoices_limit, int
+        ): # type: ignore
+            raise ValueError(
+                f"contracted_invoices_limit must be an integer, got {self.contracted_invoices_limit!r}."
+            )
+        if self.contracted_invoices_limit <= 0:
+            raise ValueError(
+                f"contracted_invoices_limit must be positive, got {self.contracted_invoices_limit}."
             )
 
         if not isinstance(self.currency, str) or self.currency.strip().lower() != _ALLOWED_CURRENCY: # type: ignore

@@ -12,6 +12,7 @@ def _payment(provider: PaymentProvider = PaymentProvider.STRIPE) -> Payment:
     return Payment(
         plan_code=PlanCode.EMPRENDEDOR,
         amount_centavos=9_900,
+        contracted_invoices_limit=10,
         provider=provider,
         user_id="user_1",
         id=42,
@@ -44,6 +45,7 @@ def test_provider_request_requires_persisted_payment_and_user():
             Payment(
                 plan_code=PlanCode.PRO,
                 amount_centavos=65_900,
+                contracted_invoices_limit=80,
                 provider=PaymentProvider.STRIPE,
                 user_id="user_1",
             ),
@@ -55,6 +57,7 @@ def test_provider_request_requires_persisted_payment_and_user():
             Payment(
                 plan_code=PlanCode.PRO,
                 amount_centavos=65_900,
+                contracted_invoices_limit=80,
                 provider=PaymentProvider.STRIPE,
                 id=7,
             ),
@@ -101,6 +104,7 @@ def test_checkout_dto_requires_persisted_payment():
             Payment(
                 plan_code=PlanCode.PRO,
                 amount_centavos=65_900,
+                contracted_invoices_limit=80,
                 provider=PaymentProvider.STRIPE,
             )
         )

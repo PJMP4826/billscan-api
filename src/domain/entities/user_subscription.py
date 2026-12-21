@@ -14,10 +14,10 @@ def _require_aware(value: datetime, field_name: str) -> None:
 class UserSubscription:
     """Estado actual de la suscripción de un usuario.
 
-    Es la fuente de verdad de elegibilidad, estado y periodo. Un usuario que
-    ya pagó alguna vez conserva `first_paid_at` de forma irreversible y nunca
-    vuelve al plan gratuito. `REVIEW` es un estado de pago, no de suscripción:
-    no cambia esta entidad.
+    Es la fuente de verdad de elegibilidad, estado, periodo y límite contratado
+    del periodo actual. Un usuario que ya pagó alguna vez conserva
+    `first_paid_at` de forma irreversible y nunca vuelve al plan gratuito.
+    `REVIEW` es un estado de pago, no de suscripción: no cambia esta entidad.
     """
 
     user_id: str
@@ -26,6 +26,7 @@ class UserSubscription:
     current_period_start: datetime | None = None
     current_period_end: datetime | None = None
     first_paid_at: datetime | None = None
+    contracted_invoices_limit: int | None = None
     id: int | None = None
 
     def __post_init__(self) -> None:
@@ -60,9 +61,11 @@ class UserSubscription:
                 self.current_period_start is not None
                 or self.current_period_end is not None
                 or self.first_paid_at is not None
+                or self.contracted_invoices_limit is not None
             ):
                 raise ValueError(
-                    "A FREE subscription cannot have period dates or first_paid_at."
+                    "A FREE subscription cannot have period dates, first_paid_at "
+                    "or contracted_invoices_limit."
                 )
             if self.status is not SubscriptionStatus.ACTIVE:
                 raise ValueError("A FREE subscription must be ACTIVE.")
@@ -72,6 +75,12 @@ class UserSubscription:
             raise ValueError("A paid subscription must have a current period.")
         if self.first_paid_at is None:
             raise ValueError("A paid subscription must have first_paid_at.")
+        if isinstance(self.contracted_invoices_limit, bool) or not isinstance(
+            self.contracted_invoices_limit, int
+        ) or self.contracted_invoices_limit <= 0: # type: ignore
+            raise ValueError(
+                "A paid subscription requires a positive contracted_invoices_limit."
+            )
 
     @property
     def is_paid(self) -> bool:
@@ -101,11 +110,12 @@ class UserSubscription:
         period_start: datetime,
         period_end: datetime,
         confirmed_at: datetime,
+        contracted_invoices_limit: int,
     ) -> None:
         """Activa un plan pagado a partir de un pago confirmado.
 
-        Fija `first_paid_at` solo la primera vez. Un pago en `REVIEW` no debe
-        llamar a este método.
+        Copia el snapshot `contracted_invoices_limit` del pago y fija `first_paid_at` solo
+        la primera vez. Un pago en `REVIEW` no debe llamar a este método.
         """
 
         plan_code = PlanCode(plan_code)
@@ -116,11 +126,16 @@ class UserSubscription:
         _require_aware(confirmed_at, "confirmed_at")
         if period_end <= period_start:
             raise ValueError("period_end must be after period_start.")
+        if isinstance(contracted_invoices_limit, bool) or not isinstance(
+            contracted_invoices_limit, int
+        ) or contracted_invoices_limit <= 0: # type: ignore
+            raise ValueError("contracted_invoices_limit must be a positive integer.")
 
         self.plan_code = plan_code
         self.status = SubscriptionStatus.ACTIVE
         self.current_period_start = period_start
         self.current_period_end = period_end
+        self.contracted_invoices_limit = contracted_invoices_limit
         if self.first_paid_at is None:
             self.first_paid_at = confirmed_at
         self._validate_invariants()
