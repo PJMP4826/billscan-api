@@ -2641,14 +2641,29 @@ curl -X GET "https://api.example.com/api/plans"
       {
         "code": "free",
         "name": "Prueba gratis",
+        "description": "Para probar la facturación de tus primeros tickets.",
         "periodicity": "LIFETIME",
         "price": null,
         "invoices_limit": 3,
-        "is_purchasable": false
+        "is_purchasable": false,
+        "features": [
+          "1 RFC para facturar",
+          "3 facturas gratis",
+          "Disponible en web y app móvil",
+          "Escaneo inteligente de tickets",
+          "Facturación automática de tickets elegibles",
+          "Respuesta de facturación en minutos",
+          "Descarga de facturas en XML y PDF",
+          "Control y seguimiento de gastos",
+          "Historial de tickets y facturas",
+          "Configuración de datos fiscales",
+          "Notificaciones sobre el estado de tus facturas"
+        ]
       },
       {
         "code": "emprendedor",
         "name": "Emprendedor",
+        "description": "Ideal para empezar a automatizar tu facturación.",
         "periodicity": "MONTHLY",
         "price": {
           "amount_centavos": 9900,
@@ -2656,14 +2671,27 @@ curl -X GET "https://api.example.com/api/plans"
           "amount": "99.00"
         },
         "invoices_limit": 10,
-        "is_purchasable": true
+        "is_purchasable": true,
+        "features": [
+          "RFCs ilimitados (uno activo a la vez)",
+          "Soporte prioritario",
+          "Disponible en web y app móvil",
+          "Escaneo inteligente de tickets",
+          "Facturación automática de tickets elegibles",
+          "Respuesta de facturación en minutos",
+          "Descarga de facturas en XML y PDF",
+          "Control y seguimiento de gastos",
+          "Historial de tickets y facturas",
+          "Configuración de datos fiscales",
+          "Notificaciones sobre el estado de tus facturas"
+        ]
       }
     ]
   }
 }
 ```
 
-`price.amount_centavos` está expresado en centavos; `price.amount` es una cadena decimal. FREE no tiene precio y no se puede comprar. El catálogo no expone features. Si el catálogo no está disponible, se devuelve `500 PLAN_CATALOG_ERROR`.
+`price.amount_centavos` está expresado en centavos; `price.amount` es una cadena decimal. FREE no tiene precio y no se puede comprar. `features` contiene las descripciones comerciales del plan. Si el catálogo no está disponible, se devuelve `500 PLAN_CATALOG_ERROR`.
 
 ---
 
