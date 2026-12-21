@@ -86,6 +86,7 @@ El sistema deberá aplicar cuotas separadas para uso gratuito y uso pagado, impe
 | BR-028 | El reset inicial borra usuarios y recibos; no se migran datos existentes. |
 | BR-029 | La respuesta de suscripción no incluye un objeto `rfcs`; el límite de RFC se deriva de si el plan es gratuito o pagado. |
 | BR-030 | Los errores de suscripción vencida y de RFC gratuito no disponible son distintos y no deben confundirse. |
+| BR-031 | El límite pagado de facturas vigente para cuota y consulta es el snapshot contratado al crear el pago y copiado a la suscripción; los cambios posteriores del catálogo no alteran periodos pagados existentes. |
 
 ## 5. Flujos
 
@@ -113,7 +114,7 @@ sequenceDiagram
     U->>S: Confirma el pago en el cliente
     S->>W: payment_intent.succeeded
     W->>D: Validar firma, persistir evento y activar suscripción
-    D->>A: Suscripción ACTIVE y cuota del periodo
+    D->>A: Suscripción ACTIVE y snapshot del límite del periodo
 ```
 
 ### 5.2 Confirmación por webhook
@@ -306,7 +307,7 @@ Como negocio, quiero que solo los eventos válidos y no duplicados de Stripe act
   - `AC-US7-02` THE sistema SHALL persistir cada evento con un identificador único de proveedor. _(FR-038, BR-012)_
 - **Event-driven**
   - `AC-US7-03` WHEN llega un evento duplicado, THE sistema SHALL responder 200 sin repetir efectos de negocio. _(FR-037, NFR-002)_
-  - `AC-US7-04` WHEN llega `payment_intent.succeeded`, THE sistema SHALL activar la suscripción, fijar `first_paid_at` si corresponde y crear la cuota del periodo. _(FR-039, BR-012, BR-018)_
+  - `AC-US7-04` WHEN llega `payment_intent.succeeded`, THE sistema SHALL activar la suscripción, fijar `first_paid_at` si corresponde y copiar el límite contratado del pago a la suscripción. _(FR-039, FR-049, BR-012, BR-018, BR-031)_
   - `AC-US7-05` WHEN llega `payment_intent.payment_failed`, THE sistema SHALL marcar el pago como fallido sin activar la suscripción. _(FR-040, BR-018)_
   - `AC-US7-06` WHEN llega `payment_intent.canceled`, THE sistema SHALL marcar el pago como cancelado sin activar la suscripción. _(FR-041, BR-018)_
 - **State-driven**
@@ -371,6 +372,7 @@ Como negocio, quiero que solo los eventos válidos y no duplicados de Stripe act
 | FR-046 | No iniciar reembolsos automáticos ni procesar eventos de reembolso/disputa en el MVP. | US7 |
 | FR-047 | Registrar auditoría de eventos, pagos y activaciones. | US7 |
 | FR-048 | Mantener fuera de la API la resolución de `REVIEW` y la revocación manual de soporte. | US7 |
+| FR-049 | Persistir el límite de facturas contratado en el pago y en la suscripción, y usarlo para la cuota y la consulta de planes pagados. | US2, US3, US4, US6 |
 
 ## 8. Requisitos no funcionales
 
@@ -378,7 +380,7 @@ Como negocio, quiero que solo los eventos válidos y no duplicados de Stripe act
 | --- | --- |
 | NFR-001 | El 100% de los webhooks debe validar firma; los inválidos responden 400 y no se persisten. |
 | NFR-002 | El procesamiento idempotente debe garantizar cero activaciones duplicadas y cero consumos duplicados por el mismo evento o recibo. |
-| NFR-003 | La activación de pago y la creación de cuota del periodo deben ser atómicas: o se confirman ambas o ninguna. |
+| NFR-003 | La activación de pago y la copia del límite contratado a la suscripción deben ser atómicas: o se confirman ambas o ninguna. |
 | NFR-004 | El endpoint de webhook debe responder 200 en p95 menor o igual a 1 segundo para eventos válidos, excluyendo demoras externas no controladas. |
 | NFR-005 | El checkout debe responder en p95 menor o igual a 3 segundos en condiciones normales de Stripe. |
 | NFR-006 | No se registrarán `checkout_token`, llaves de Stripe, tokens de autenticación ni datos completos de tarjeta. |

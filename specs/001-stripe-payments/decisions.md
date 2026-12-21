@@ -151,7 +151,7 @@ Este documento conserva las decisiones de negocio, flujo y técnicas que dieron 
 - **Categoría**: Técnica
 - **Contexto**: El repositorio no tiene Unit of Work. Las transacciones actuales se abren por repositorio y `SQLDatabaseConnectionManager.transaction()` envuelve errores en `PostgresDBException`, lo que pierde la semántica de dominio.
 - **Decisión**: Implementar un UoW solo para pagos y suscripciones, usando `manager.engine.begin()` y repositorios connection-scoped. La reserva de cuota y el claim gratuito se ejecutan en la misma transacción cuando corresponde.
-- **Justificación**: La activación de pago y la creación de cuota deben ser atómicas. Un UoW global sería sobreingeniería para el MVP.
+- **Justificación**: La activación de pago y la fijación del periodo y su límite contratado deben ser atómicas. Un UoW global sería sobreingeniería para el MVP.
 - **Alternativas descartadas**: UoW global; seguir usando transacciones por repositorio; usar `transaction()` con traducción de excepciones.
 - **Impacto / Consecuencias**: Los repositorios involucrados deben aceptar una conexión externa. La lógica de negocio debe decidir el límite transaccional. _(FR-017, FR-025, NFR-003, DEC-007)_
 
@@ -298,3 +298,12 @@ Este documento conserva las decisiones de negocio, flujo y técnicas que dieron 
 - **Justificación**: Mantiene el MVP acotado, evita automatizar un flujo financiero no requerido y deja la operación manual en manos de soporte.
 - **Alternativas descartadas**: Revocación automática por reembolso/disputa; endpoint de reembolso; panel administrativo de soporte.
 - **Impacto / Consecuencias**: La revocación manual no se registra en la API ni se modela como transición automática. Si en el futuro se requiere automatización, se agregan eventos y transiciones nuevas. _(BR-020, FR-046, FR-048, DEC-021)_
+
+## DEC-034: Snapshot del límite de facturas contratado
+
+- **Categoría**: Técnica / Negocio
+- **Contexto**: La cuota se deriva del conteo por usuario y periodo, pero el límite vive en el catálogo. Un cambio futuro del catálogo alteraría los límites de periodos pagados ya comprados y la respuesta de suscripción.
+- **Decisión**: Mantener la cuota derivada sin contadores `usadas/restantes`; persistir `payments.contracted_invoices_limit` desde el catálogo al crear el checkout y copiarlo a `user_subscriptions.contracted_invoices_limit` al confirmar el pago. Para planes pagados, la cuota y `GET /api/subscription` usan el snapshot de la suscripción; FREE sigue usando el límite del catálogo. No se normaliza `payments` en tablas adicionales en el MVP.
+- **Justificación**: El límite contratado queda congelado por compra y periodo sin introducir un contador que pueda desincronizarse. El diseño actual de pagos es suficiente para el alcance del MVP y evita joins y estados duplicados innecesarios.
+- **Alternativas descartadas**: Contadores materializados de usadas/restantes; calcular siempre el límite desde el catálogo; tabla de cuota por plan; separar `payments` en `checkout_sessions`, `subscription_periods` e historial de estados.
+- **Impacto / Consecuencias**: La migración `8a1f3c7d9e20` agrega columnas y constraints; `Payment.contracted_invoices_limit` es obligatorio y `UserSubscription.contracted_invoices_limit` es nulo en FREE y positivo en pagado. El snapshot se conserva al expirar y se reemplaza en la renovación. _(BR-031, FR-049, DEC-002, DEC-007, DEC-010)_

@@ -30,15 +30,17 @@ Una fila por usuario. Representa el estado actual de su suscripción, no el hist
 | `current_period_start` | `TIMESTAMPTZ` | Sí | `NULL` | `NULL` para FREE; no nulo para pagado activo. |
 | `current_period_end` | `TIMESTAMPTZ` | Sí | `NULL` | `NULL` para FREE; no nulo para pagado activo. |
 | `first_paid_at` | `TIMESTAMPTZ` | Sí | `NULL` | Se fija una sola vez en la primera activación pagada. |
+| `contracted_invoices_limit` | `INTEGER` | Sí | `NULL` | `NULL` para FREE; `> 0` para pagado. Snapshot del límite contratado del periodo. |
 | `created_at` | `TIMESTAMPTZ` | No | `CURRENT_TIMESTAMP` | — |
 | `updated_at` | `TIMESTAMPTZ` | No | `CURRENT_TIMESTAMP` | Actualizar en cada transición. |
 
 **Constraints lógicos**
 
 - `UNIQUE(user_id)`.
-- `plan_code = 'free'` implica `current_period_start IS NULL`, `current_period_end IS NULL` y `first_paid_at IS NULL`.
+- `plan_code = 'free'` implica `current_period_start IS NULL`, `current_period_end IS NULL`, `first_paid_at IS NULL` e `contracted_invoices_limit IS NULL`.
+- `plan_code <> 'free'` implica `contracted_invoices_limit IS NOT NULL AND contracted_invoices_limit > 0`.
 - `status = 'ACTIVE' AND plan_code <> 'free'` implica `current_period_start IS NOT NULL` y `current_period_end IS NOT NULL`.
-- `status = 'EXPIRED'` conserva el último `plan_code` y las últimas fechas para auditoría/UI.
+- `status = 'EXPIRED'` conserva el último `plan_code`, `contracted_invoices_limit` y las últimas fechas para auditoría/UI.
 - `current_period_end > current_period_start` cuando ambos no son nulos.
 - `first_paid_at` no se borra ni se cambia una vez establecido.
 
@@ -57,6 +59,7 @@ Registro de intentos de pago. El historial de pagos es la fuente de auditoría f
 | `user_id` | `VARCHAR(255)` | Sí | — | FK `users(id)` `ON DELETE SET NULL`; se permite nulo para conservar auditoría. |
 | `plan_code` | `VARCHAR(32)` | No | — | `CHECK` contra el catálogo. |
 | `amount_centavos` | `INTEGER` | No | — | `CHECK (amount_centavos > 0)`. |
+| `contracted_invoices_limit` | `INTEGER` | No | — | `CHECK (contracted_invoices_limit > 0)`; snapshot del límite contratado al crear el checkout. |
 | `currency` | `CHAR(3)` | No | `'mxn'` | `CHECK (currency = 'mxn')` en MVP. |
 | `status` | `VARCHAR(20)` | No | `'PENDING'` | `CHECK IN ('PENDING','PROCESSING','SUCCEEDED','FAILED','CANCELED','REVIEW')`. |
 | `provider` | `VARCHAR(32)` | No | — | `CHECK IN ('stripe','google_play_billing')`. |
@@ -78,6 +81,7 @@ Registro de intentos de pago. El historial de pagos es la fuente de auditoría f
 **Constraints lógicos**
 
 - `amount_centavos` y `currency` deben coincidir con el plan comprado al crear el pago.
+- `contracted_invoices_limit` se copia del catálogo al crear el pago y no cambia después; un pago `SUCCEEDED` debe conservar el valor con el que se creó.
 - `(provider, provider_payment_id)` no puede repetirse.
 - Un pago `SUCCEEDED` debe tener `confirmed_at`, `period_start` y `period_end` no nulos.
 - Un pago `SUCCEEDED` no puede volver a otro estado.
@@ -170,6 +174,7 @@ Reemplaza la tabla actual basada solo en RFC.
 - Para pagados: `period_start IS NOT NULL` y debe coincidir con el periodo de la suscripción.
 - No se puede mezclar un consumo FREE con uno pagado.
 - El conteo usa `period_start IS NOT DISTINCT FROM :period_start`.
+- El límite contra el que se compara el conteo es el snapshot de `user_subscriptions.contracted_invoices_limit` para pagados y el límite del catálogo para FREE.
 
 **Índices**
 
@@ -208,6 +213,7 @@ Reemplaza la tabla actual basada solo en RFC.
 | BR-025 | Cambio de RFC FREE solo antes de primera factura. | `free_rfc_claims`, `invoice_quota_usages` |
 | BR-026 | Catálogo validado al arranque. | Catálogo |
 | BR-029 | Sin `rfcs` en la respuesta. | Contrato API |
+| BR-031 | El límite pagado vigente es el snapshot de pago/suscripción. | `payments`, `user_subscriptions` |
 
 ## 4. Estados
 
@@ -226,11 +232,11 @@ stateDiagram-v2
     EXPIRED --> EXPIRED: pago REVIEW (sin efecto)
 ```
 
-| Estado | `plan_code` | `current_period_start` | `current_period_end` | `first_paid_at` |
-| --- | --- | --- | --- | --- |
-| `ACTIVE` FREE | `free` | `NULL` | `NULL` | `NULL` |
-| `ACTIVE` pagado | plan pagado | no nulo | no nulo | no nulo |
-| `EXPIRED` | último plan pagado | último inicio | último fin | no nulo |
+| Estado | `plan_code` | `current_period_start` | `current_period_end` | `first_paid_at` | `contracted_invoices_limit` |
+| --- | --- | --- | --- | --- | --- |
+| `ACTIVE` FREE | `free` | `NULL` | `NULL` | `NULL` | `NULL` |
+| `ACTIVE` pagado | plan pagado | no nulo | no nulo | no nulo | positivo del snapshot |
+| `EXPIRED` | último plan pagado | último inicio | último fin | no nulo | positivo retenido |
 
 ### 4.2 Pago
 
@@ -345,6 +351,7 @@ erDiagram
 | DEC-031 | Datos de prueba y fixtures; no cambia el esquema. |
 | DEC-032 | Migración Alembic y rollback. |
 | DEC-033 | `REVIEW` terminal en MVP; sin transición automática por reembolso/disputa; revocación manual fuera de la API. |
+| DEC-034 | Snapshot de límite en `payments.contracted_invoices_limit` y `user_subscriptions.contracted_invoices_limit`. |
 
 ## 9. Trazabilidad de requisitos
 
@@ -352,10 +359,10 @@ erDiagram
 | --- | --- | --- |
 | Elegibilidad y trial | FR-001, FR-002, FR-003, FR-004, FR-013 | `user_subscriptions.first_paid_at`, `invoice_quota_usages` y estados. |
 | Catálogo y compra | FR-005, FR-006, FR-007, FR-008, FR-009, FR-010 | `payments` y catálogo hardcodeado. |
-| Activación y ciclo de vida | FR-011, FR-012, FR-014, FR-015, FR-016 | `user_subscriptions` y `payments.period_start/end`. |
-| Cuota | FR-017, FR-018, FR-019, FR-020, FR-021, FR-022 | `invoice_quota_usages`. |
+| Activación y ciclo de vida | FR-011, FR-012, FR-014, FR-015, FR-016, FR-049 | `user_subscriptions`, `payments.contracted_invoices_limit` y `payments.period_start/end`. |
+| Cuota | FR-017, FR-018, FR-019, FR-020, FR-021, FR-022, FR-049 | `invoice_quota_usages` y snapshot en `user_subscriptions.contracted_invoices_limit`. |
 | Claims de RFC | FR-023, FR-024, FR-025, FR-026, FR-027, FR-028, FR-029 | `free_rfc_claims` y `fiscal_info.rfc_hash`. |
-| Consulta de planes y suscripción | FR-030, FR-031, FR-032, FR-033, FR-034, FR-035 | `user_subscriptions` y contratos API. |
+| Consulta de planes y suscripción | FR-030, FR-031, FR-032, FR-033, FR-034, FR-035, FR-049 | `user_subscriptions.contracted_invoices_limit` y contratos API. |
 | Webhooks y pagos | FR-036, FR-037, FR-038, FR-039, FR-040, FR-041, FR-042, FR-043, FR-044, FR-045, FR-046, FR-047, FR-048 | `payment_events`, `payments` y auditoría. |
-| Reglas de negocio | BR-001, BR-002, BR-003, BR-004, BR-005, BR-006, BR-007, BR-008, BR-009, BR-010, BR-011, BR-012, BR-013, BR-014, BR-015, BR-016, BR-017, BR-018, BR-019, BR-020, BR-021, BR-022, BR-023, BR-024, BR-025, BR-026, BR-027, BR-028, BR-029, BR-030 | Restricciones y validaciones de las secciones 2 y 3. |
+| Reglas de negocio | BR-001, BR-002, BR-003, BR-004, BR-005, BR-006, BR-007, BR-008, BR-009, BR-010, BR-011, BR-012, BR-013, BR-014, BR-015, BR-016, BR-017, BR-018, BR-019, BR-020, BR-021, BR-022, BR-023, BR-024, BR-025, BR-026, BR-027, BR-028, BR-029, BR-030, BR-031 | Restricciones y validaciones de las secciones 2 y 3. |
 | No funcionales | NFR-001, NFR-002, NFR-003, NFR-004, NFR-005, NFR-006, NFR-007, NFR-008, NFR-009, NFR-010, NFR-011, NFR-012, NFR-013, NFR-014, NFR-015 | Idempotencia, transacciones, índices, seguridad y migración. |

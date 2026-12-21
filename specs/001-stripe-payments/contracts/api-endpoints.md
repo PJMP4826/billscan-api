@@ -191,6 +191,7 @@ Devuelve el plan actual, estado, fechas y consumo del usuario autenticado.
 - No se incluyen features.
 - `used` cuenta reservas y consumos del periodo correspondiente; no incluye liberados.
 - `remaining` nunca es negativo.
+- Para planes pagados, `limits.invoices_per_period.limit` usa el snapshot `user_subscriptions.contracted_invoices_limit`; para FREE usa el límite del catálogo.
 
 ### Errores
 
@@ -246,6 +247,7 @@ Crea o reutiliza un pago pendiente para un plan pagado.
 - `checkout_token` es un token opaco del proveedor y solo se devuelve al usuario dueño del pago.
 - No se registra `checkout_token` en logs.
 - Si existe un pago PENDING/PROCESSING compatible, se reutiliza y se devuelve su `checkout_token`.
+- Al crear el pago se guarda `contracted_invoices_limit` como snapshot del límite vigente del catálogo; la respuesta del checkout no cambia.
 - Si el pago existente ya no es reutilizable, se crea uno nuevo.
 - No se permite checkout con plan FREE.
 - No se permite checkout si el usuario tiene suscripción pagada activa.

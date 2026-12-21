@@ -6,6 +6,7 @@
 - **Modelo de datos**: [data-model.md](./data-model.md)
 - **Contratos**: [API](./contracts/api-endpoints.md) · [Webhooks](./contracts/stripe-webhooks.md)
 - **Tareas**: [tasks.md](./tasks.md)
+- **Addendum de diseño**: [plan-contracted-invoices-limit.md](./plan-contracted-invoices-limit.md) (snapshot del límite contratado)
 
 ## 1. Contexto técnico actual
 
@@ -55,9 +56,10 @@ src/infrastructure
 
 - El dominio no conoce Stripe ni SQL.
 - Los eventos de pago se traducen a tipos de dominio genéricos (`PaymentEventKind`) en memoria; su tipo crudo se conserva para auditoría y no se persiste el tipo normalizado.
-- El catálogo es la única fuente de planes, precios, periodicidad y límites.
-- La suscripción es la fuente de verdad de elegibilidad, estado y periodo.
-- La cuota se reserva de forma atómica y separada por usuario/periodo.
+- El catálogo es la fuente de planes, precios, periodicidad y de la oferta de límites para nuevas compras; los planes pagados activos usan el snapshot persistido en la suscripción.
+- La suscripción es la fuente de verdad de elegibilidad, estado, periodo y límite contratado.
+- La cuota se reserva de forma atómica y separada por usuario/periodo; usadas y restantes se derivan por conteo, sin contadores persistidos.
+- Los pagos conservan el snapshot comercial de la compra (`plan_code`, `amount_centavos`, `currency`, `contracted_invoices_limit`); no se normalizan en varias tablas en el MVP.
 - Los claims gratuitos protegen el trial, no el uso pagado.
 - Los webhooks se validan, persisten y procesan de forma idempotente.
 - No se inician reembolsos ni se procesan eventos de reembolso/disputa en el MVP; soporte revoca el acceso manualmente fuera de la API.
@@ -147,6 +149,7 @@ Dejar una base de datos limpia y un esquema nuevo capaz de soportar suscripcione
 - Migración Alembic nueva que:
   - Elimina o reemplaza `invoice_quota_usages`.
   - Crea `user_subscriptions`, `payments`, `payment_events` y `free_rfc_claims`.
+  - Agrega `contracted_invoices_limit` a `payments` y `user_subscriptions` como snapshot del límite contratado.
   - Agrega `rfc_hash` a `fiscal_info`.
   - Crea índices, llaves únicas y constraints de idempotencia.
 - Script/runbook de reset controlado de usuarios y recibos.
@@ -185,6 +188,7 @@ Modelar planes, límites, precios, periodicidad, estados y cálculo de periodos 
 - Schemas Pydantic `StripePaymentEventType` y `StripeWebhookEvent` en `src/infrastructure/schemas/stripe_schemas/`.
 - Value objects `LimitValue`, `Price`, `Plan`, `PlanOffer`.
 - Entidades `UserSubscription`, `Payment`, `PaymentEvent`, `FreeRfcClaim` agnósticas al proveedor.
+- `Payment.contracted_invoices_limit` obligatorio y `UserSubscription.contracted_invoices_limit` nulo en FREE y positivo en pagado.
 - DTOs de aplicación `ProviderPaymentRequestDto`, `ProviderPaymentSessionDto`, `PaymentWebhookEventDto`, `PaymentCheckoutDto`.
 - Mappers `PaymentWebhookMapper`, `PaymentCheckoutMapper` y `StripeWebhookMapper`.
 - `PeriodCalculator` con aniversario exacto, timezone y clamp de fin de mes.
@@ -224,8 +228,8 @@ Implementar la lógica autoritativa de suscripción, cuota y claims, e integrarl
 
 - Repositorios de suscripción, pagos, eventos y claims.
 - UoW para pagos/suscripciones con `engine.begin()`.
-- Servicio de entitlements: FREE elegible, ACTIVE, EXPIRED y pagos en REVIEW sin cambio de suscripción.
-- Reserva de cuota por usuario/periodo con lock y transacción.
+- Servicio de entitlements: FREE elegible, ACTIVE, EXPIRED y pagos en REVIEW sin cambio de suscripción; resuelve límite FREE desde catálogo y pagado desde `user_subscriptions.contracted_invoices_limit`.
+- Reserva de cuota por usuario/periodo con lock y transacción usando el límite snapshot para pagados.
 - Claim gratuito validado al guardar fiscal info y al reservar primera factura.
 - Integración en `InitiateBillingUseCase`, `SubmitReceiptUseCase`, `EnsureUserExistsUseCase` y casos de uso fiscales.
 - Pruebas de integración de cuota, expiración, claims y concurrencia.
@@ -265,6 +269,7 @@ Exponer el catálogo y el estado de suscripción con contratos estables para la 
 - `GET /api/subscription`.
 - DTOs, controllers, requests y rutas.
 - Respuesta FREE con fechas nulas.
+- Respuesta de pagado con `limits.invoices_per_period.limit` tomado de `user_subscriptions.contracted_invoices_limit`.
 - Respuesta de expirado con `plan: null`, `status: EXPIRED`, `plan_code` y `limits: {}`.
 - Errores de autenticación y suscripción.
 - Pruebas de contrato.
@@ -304,7 +309,7 @@ Implementar checkout, confirmación de pagos, activación de suscripción e idem
 - Persistencia de pagos PENDING, FAILED, SUCCEEDED, CANCELED y REVIEW.
 - Endpoint de webhook con validación de firma.
 - Persistencia de `payment_events` antes de efectos.
-- Activación de suscripción y cuota del periodo.
+- Activación de suscripción, snapshot del límite contratado y periodo.
 - `first_paid_at` en la primera activación pagada.
 - Manejo de `livemode`, eventos desconocidos y eventos fuera de orden.
 - Bloqueo de nuevo checkout mientras exista un pago en `REVIEW`.
@@ -319,7 +324,7 @@ Implementar checkout, confirmación de pagos, activación de suscripción e idem
 - `checkout_token` expuesto en logs.
 - Fuga de referencias del proveedor entre pagos o usuarios.
 - Pagos duplicados en el proveedor.
-- Pago confirmado sin creación de cuota.
+- Pago confirmado sin snapshot del límite copiado a la suscripción.
 
 **Definition of Done / Checkpoint**
 
@@ -328,7 +333,7 @@ Implementar checkout, confirmación de pagos, activación de suscripción e idem
 - Un usuario con pago en `REVIEW` recibe rechazo de checkout con `PAYMENT_REVIEW_IN_PROGRESS`.
 - Un webhook con firma inválida responde 400 y no persiste.
 - Un webhook duplicado responde 200 sin doble activación.
-- `payment_intent.succeeded` activa el plan y crea la cuota del periodo.
+- `payment_intent.succeeded` activa el plan, fija `first_paid_at` y copia `payments.contracted_invoices_limit` a la suscripción.
 - `payment_intent.payment_failed` y `payment_intent.canceled` no activan.
 - `livemode` distinto responde 200 con log.
 - Un evento fuera de orden no retrocede un estado terminal.
@@ -395,7 +400,7 @@ Cerrar deuda técnica, eliminar configuración obsoleta, reforzar observabilidad
 - UoW de pagos/suscripciones.
 - Reserva de cuota FREE y pagada.
 - Concurrencia con advisory locks/unique constraints.
-- Activación de pago y creación de cuota en una transacción.
+- Activación de pago y copia del snapshot del límite en una transacción.
 - Expiración y bloqueo de facturación.
 - Integración con casos de uso existentes.
 
@@ -507,6 +512,7 @@ No incluir secretos en logs, repositorio ni respuestas.
 | DEC-031 | NFR-010, NFR-014 | Todas las fases |
 | DEC-032 | BR-028, NFR-012 | Fases 0 y 5 |
 | DEC-033 | BR-020, FR-046, FR-048 | Fases 4 y 5 |
+| DEC-034 | BR-031, FR-049 | Fases 0, 1, 2, 3 y 4 |
 
 ## 9. Matriz de cobertura de requisitos
 
@@ -514,10 +520,10 @@ No incluir secretos en logs, repositorio ni respuestas.
 | --- | --- | --- | --- |
 | Elegibilidad y trial | FR-001, FR-002, FR-003, FR-004, FR-013 | Fases 1, 2 y 3 | Entitlements, cuota FREE, `first_paid_at`, errores de vencido. |
 | Catálogo y compra | FR-005, FR-006, FR-007, FR-008, FR-009, FR-010 | Fases 1 y 4 | Catálogo, checkout, reutilización y manejo de errores de Stripe. |
-| Activación y ciclo de vida | FR-011, FR-012, FR-014, FR-015, FR-016 | Fases 1, 2, 3 y 4 | PeriodCalculator, activación, expiración y bloqueo de upgrades. |
-| Cuota | FR-017, FR-018, FR-019, FR-020, FR-021, FR-022 | Fases 0 y 2 | Esquema, repositorio, UoW y reserva atómica. |
+| Activación y ciclo de vida | FR-011, FR-012, FR-014, FR-015, FR-016, FR-049 | Fases 1, 2, 3 y 4 | PeriodCalculator, snapshot del límite, activación, expiración y bloqueo de upgrades. |
+| Cuota | FR-017, FR-018, FR-019, FR-020, FR-021, FR-022, FR-049 | Fases 0 y 2 | Esquema, snapshot, repositorio, UoW y reserva atómica. |
 | Claims de RFC | FR-023, FR-024, FR-025, FR-026, FR-027, FR-028, FR-029 | Fases 0 y 2 | `free_rfc_claims`, validaciones fiscales y error 409. |
-| Consulta de planes y suscripción | FR-030, FR-031, FR-032, FR-033, FR-034, FR-035 | Fase 3 | Endpoints, DTOs y pruebas de contrato. |
+| Consulta de planes y suscripción | FR-030, FR-031, FR-032, FR-033, FR-034, FR-035, FR-049 | Fase 3 | Endpoints, DTOs, snapshot y pruebas de contrato. |
 | Webhooks y pagos | FR-036, FR-037, FR-038, FR-039, FR-040, FR-041, FR-042, FR-043, FR-044, FR-045, FR-046, FR-047, FR-048 | Fases 0, 4 y 5 | Firma, `payment_events`, idempotencia, activación, REVIEW y soporte. |
-| Reglas de negocio | BR-001, BR-002, BR-003, BR-004, BR-005, BR-006, BR-007, BR-008, BR-009, BR-010, BR-011, BR-012, BR-013, BR-014, BR-015, BR-016, BR-017, BR-018, BR-019, BR-020, BR-021, BR-022, BR-023, BR-024, BR-025, BR-026, BR-027, BR-028, BR-029, BR-030 | Fases 0 a 5 | Catálogo, suscripción, cuota, claims, webhooks y reset. |
+| Reglas de negocio | BR-001, BR-002, BR-003, BR-004, BR-005, BR-006, BR-007, BR-008, BR-009, BR-010, BR-011, BR-012, BR-013, BR-014, BR-015, BR-016, BR-017, BR-018, BR-019, BR-020, BR-021, BR-022, BR-023, BR-024, BR-025, BR-026, BR-027, BR-028, BR-029, BR-030, BR-031 | Fases 0 a 5 | Catálogo, snapshot, suscripción, cuota, claims, webhooks y reset. |
 | No funcionales | NFR-001, NFR-002, NFR-003, NFR-004, NFR-005, NFR-006, NFR-007, NFR-008, NFR-009, NFR-010, NFR-011, NFR-012, NFR-013, NFR-014, NFR-015 | Fases 0 a 5 | Seguridad, idempotencia, transacciones, pruebas y migración. |
