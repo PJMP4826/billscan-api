@@ -104,7 +104,10 @@ class Settings(BaseSettings):
     # Billing quota
     billing_max_invoices_per_rfc: int = Field(
         default=3,
-        description="Máximo de facturas permitidas por RFC",
+        description=(
+            "[Deprecated] Máximo de facturas permitidas por RFC; se retira "
+            "en la Fase 2."
+        ),
     )
     billing_storage_max_retries: int = Field(
         default=3,
@@ -122,6 +125,39 @@ class Settings(BaseSettings):
         description=(
             "Secreto para el fingerprint HMAC-SHA256 del RFC. "
             "Si está vacío se usa encryption_key."
+        ),
+    )
+
+    # Stripe billing
+    stripe_secret_key: str = Field(
+        default="",
+        description=(
+            "Stripe secret API key; se exige al construir el adaptador."
+        ),
+    )
+    stripe_webhook_secret: str = Field(
+        default="",
+        description="Stripe webhook signing secret (whsec_...)",
+    )
+    stripe_livemode: bool = Field(
+        default=False,
+        description="Indica si la integración de Stripe usa modo live",
+    )
+    stripe_api_version: str | None = Field(
+        default=None,
+        description=(
+            "Versión explícita de la API de Stripe; si es nula usa la del SDK"
+        ),
+    )
+    billing_timezone: str = Field(
+        default="America/Mexico_City",
+        description="Zona horaria para el cálculo de periodos de facturación",
+    )
+    payment_checkout_ttl_seconds: int = Field(
+        default=900,
+        gt=0,
+        description=(
+            "TTL en segundos para reutilizar pagos pendientes de checkout"
         ),
     )
 
