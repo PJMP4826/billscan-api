@@ -5,7 +5,9 @@ from src.config.logger import logger
 from src.domain.enums.invoice_use import InvoiceUse
 from src.domain.enums.person_type import PersonType
 from src.domain.enums.tax_regime import TaxRegime
-from src.domain.errors.billing_error import InvoiceQuotaExceededError
+from src.application.use_cases.reserve_invoice_quota_use_case import (
+    ReserveInvoiceQuotaUseCase,
+)
 from src.domain.errors.fiscal_info_error import (
     FiscalInfoNotFoundError,
     FiscalInfoRequiredError,
@@ -30,9 +32,6 @@ from src.domain.ports.repositories.receipt_job_details_repository_port import (
 from src.domain.ports.repositories.receipt_image_repository_port import (
     ReceiptImageRepositoryPort,
 )
-from src.domain.ports.repositories.invoice_quota_repository_port import (
-    InvoiceQuotaRepositoryPort,
-)
 from src.domain.ports.rfc_fingerprint_port import RfcFingerprintPort
 from src.domain.enums.job_names import JobName
 from src.domain.services.invoice_use_tax_regime_validator import (
@@ -51,9 +50,8 @@ class SubmitReceiptUseCase:
         queue_publisher: QueuePublisherPort,
         fiscal_info_repository: FiscalInfoRepositoryPort,
         data_encryptor: DataEncryptor,
-        invoice_quota_repository: InvoiceQuotaRepositoryPort,
+        reserve_invoice_quota_use_case: ReserveInvoiceQuotaUseCase,
         rfc_fingerprint: RfcFingerprintPort,
-        max_invoices_per_rfc: int,
     ) -> None:
         self._file_storage = file_storage
         self._receipt_job_details_repository = receipt_job_details_repository
@@ -61,9 +59,8 @@ class SubmitReceiptUseCase:
         self._queue_publisher = queue_publisher
         self._fiscal_info_repository = fiscal_info_repository
         self._data_encryptor = data_encryptor
-        self._invoice_quota_repository = invoice_quota_repository
+        self._reserve_invoice_quota_use_case = reserve_invoice_quota_use_case
         self._rfc_fingerprint = rfc_fingerprint
-        self._max_invoices_per_rfc = max_invoices_per_rfc
         self._invoice_use_validator = InvoiceUseTaxRegimeValidator()
 
     async def execute(
@@ -77,6 +74,10 @@ class SubmitReceiptUseCase:
 
         uso_cfdi_code = uso_cfdi.value if uso_cfdi is not None else None
         regimen_code = regimen.value if regimen is not None else None
+
+        await self._reserve_invoice_quota_use_case.check_subscription(
+            user_id=user_id.value
+        )
 
         if uso_cfdi is not None:
             await self._validate_invoice_use(
@@ -137,7 +138,7 @@ class SubmitReceiptUseCase:
             )
 
     async def _ensure_invoice_quota(self, user_id: UserId, requested: int) -> None:
-        """Rechaza el lote completo si el RFC no tiene cupo suficiente.
+        """Rechaza el lote completo si el usuario no tiene cupo suficiente.
 
         El chequeo definitivo (atómico) vive en ``InitiateBillingUseCase``;
         aquí solo damos feedback temprano al cliente para no encolar trabajo
@@ -152,14 +153,11 @@ class SubmitReceiptUseCase:
 
         rfc = self._data_encryptor.decrypt(encrypted_rfc)
         rfc_hash = self._rfc_fingerprint.fingerprint(rfc)
-        used = await self._invoice_quota_repository.count_in_use(rfc_hash=rfc_hash)
-
-        if used + requested > self._max_invoices_per_rfc:
-            raise InvoiceQuotaExceededError(
-                limit=self._max_invoices_per_rfc,
-                used=used,
-                requested=requested,
-            )
+        await self._reserve_invoice_quota_use_case.precheck(
+            user_id=user_id.value,
+            rfc_hash=rfc_hash,
+            requested=requested,
+        )
 
     async def _validate_invoice_use(
         self,

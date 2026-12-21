@@ -8,10 +8,10 @@ from src.domain.enums.job_names import JobName
 from src.shared.errors.base_exception import BaseAppException
 from src.shared.errors.infrastructure_exceptions import InfrastructureException
 from src.domain.value_objects.billing_failure import BillingFailure
-from src.domain.errors.billing_error import (
-    InvoiceQuotaExceededError,
-    build_quota_message,
+from src.application.use_cases.reserve_invoice_quota_use_case import (
+    ReserveInvoiceQuotaUseCase,
 )
+from src.domain.errors.billing_error import InvoiceQuotaExceededError
 from src.domain.ports.billing_provider import BillingProviderPort
 from src.domain.enums.tax_regime import TaxRegime
 from src.domain.enums.invoice_use import InvoiceUse
@@ -48,8 +48,8 @@ class InitiateBillingUseCase:
         encryptor: DataEncryptor,
         file_storage: FileStoragePort,
         invoice_quota_repository: InvoiceQuotaRepositoryPort,
+        reserve_invoice_quota_use_case: ReserveInvoiceQuotaUseCase,
         rfc_fingerprint: RfcFingerprintPort,
-        max_invoices_per_rfc: int,
         queue_publisher: QueuePublisherPort | None = None,
         max_storage_retries: int = 3,
         storage_retry_delay_seconds: float = 5.0,
@@ -62,8 +62,8 @@ class InitiateBillingUseCase:
         self._encryptor = encryptor
         self._file_storage = file_storage
         self._invoice_quota_repository = invoice_quota_repository
+        self._reserve_invoice_quota_use_case = reserve_invoice_quota_use_case
         self._rfc_fingerprint = rfc_fingerprint
-        self._max_invoices_per_rfc = max_invoices_per_rfc
         self._queue_publisher = queue_publisher
         self._max_storage_retries = max(0, max_storage_retries)
         self._storage_retry_delay_seconds = max(0.0, storage_retry_delay_seconds)
@@ -122,32 +122,11 @@ class InitiateBillingUseCase:
             rfc = self._encryptor.decrypt(fiscal_user_info["rfc"])
             rfc_hash = self._rfc_fingerprint.fingerprint(rfc)
 
-            if not await self._invoice_quota_repository.try_reserve(
-                receipt_id=receipt_id,
+            await self._reserve_invoice_quota_use_case.execute(
+                user_id=user_id,
                 rfc_hash=rfc_hash,
-                max_invoices=self._max_invoices_per_rfc,
-            ):
-                logger.info(
-                    "Receipt %s bloqueado: RFC alcanzó el límite de %s facturas",
-                    receipt_id,
-                    self._max_invoices_per_rfc,
-                )
-                used = await self._invoice_quota_repository.count_in_use(
-                    rfc_hash=rfc_hash
-                )
-                remaining = max(self._max_invoices_per_rfc - used, 0)
-                await self._billing_detail_repository.update_billing_status(
-                    receipt_id=receipt_id,
-                    billing_status=BillingStatus.QUOTA_EXCEEDED,
-                    billing_error_code=InvoiceQuotaExceededError.default_error_code,
-                    billing_error_message=build_quota_message(
-                        limit=self._max_invoices_per_rfc,
-                        used=used,
-                        requested=1,
-                        remaining=remaining,
-                    ),
-                )
-                return
+                receipt_id=receipt_id,
+            )
 
             user_info = BillingCustomerInfoDto(
                 razon_social=self._encryptor.decrypt(fiscal_user_info["razon_social"]),
@@ -191,6 +170,16 @@ class InitiateBillingUseCase:
             )
 
             logger.info(f"Receipt {receipt_id} enviado a servicio de facturacion")
+        except InvoiceQuotaExceededError as exc:
+            logger.info(
+                "Receipt %s bloqueado por cuota: %s", receipt_id, exc.get_message()
+            )
+            await self._billing_detail_repository.update_billing_status(
+                receipt_id=receipt_id,
+                billing_status=BillingStatus.QUOTA_EXCEEDED,
+                billing_error_code=exc.error_code,
+                billing_error_message=exc.get_message(),
+            )
         except BaseAppException as exc:
             if self._should_retry_storage_error(exc, storage_retry_count):
                 await self._schedule_storage_retry(

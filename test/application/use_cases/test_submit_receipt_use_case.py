@@ -74,25 +74,32 @@ class _FakeRfcFingerprint:
         return f"hash:{rfc.strip().upper()}"
 
 
-class _FakeInvoiceQuotaRepository:
-    def __init__(self, used: int = 0) -> None:
+class _FakeReserveInvoiceQuotaUseCase:
+    def __init__(self, used: int = 0, limit: int = 3) -> None:
         self.used = used
-        self.count_calls: list[str] = []
+        self.limit = limit
+        self.subscription_checks: list[str] = []
+        self.precheck_calls: list[dict[str, Any]] = []
 
-    async def count_in_use(self, rfc_hash: str) -> int:
-        self.count_calls.append(rfc_hash)
-        return self.used
+    async def check_subscription(self, *, user_id: str) -> None:
+        self.subscription_checks.append(user_id)
 
-    async def try_reserve(
-        self, receipt_id: int, rfc_hash: str, max_invoices: int
-    ) -> bool:
-        return True
-
-    async def release(self, receipt_id: int) -> None:
-        pass
-
-    async def mark_consumed(self, receipt_id: int) -> None:
-        pass
+    async def precheck(
+        self, *, user_id: str, rfc_hash: str, requested: int
+    ) -> None:
+        self.precheck_calls.append(
+            {
+                "user_id": user_id,
+                "rfc_hash": rfc_hash,
+                "requested": requested,
+            }
+        )
+        if self.used + requested > self.limit:
+            raise InvoiceQuotaExceededError(
+                limit=self.limit,
+                used=self.used,
+                requested=requested,
+            )
 
 
 class _FakeFiscalInfoRepository:
@@ -120,7 +127,7 @@ class _FakeFiscalInfoRepository:
 def _build_use_case(
     regimens: list[dict[str, Any]] | None = None,
     rfc: str | None = _RFC_FISICA,
-    quota_repository: _FakeInvoiceQuotaRepository | None = None,
+    reserve_use_case: _FakeReserveInvoiceQuotaUseCase | None = None,
 ) -> tuple[SubmitReceiptUseCase, _FakeQueuePublisher, _FakeFiscalInfoRepository]:
     queue_publisher = _FakeQueuePublisher()
     fiscal_info_repository = _FakeFiscalInfoRepository(regimens=regimens, rfc=rfc)
@@ -131,11 +138,10 @@ def _build_use_case(
         queue_publisher=queue_publisher,  # type: ignore[arg-type]
         fiscal_info_repository=fiscal_info_repository,  # type: ignore[arg-type]
         data_encryptor=_FakeEncryptor(),  # type: ignore[arg-type]
-        invoice_quota_repository=(
-            quota_repository or _FakeInvoiceQuotaRepository()
+        reserve_invoice_quota_use_case=(
+            reserve_use_case or _FakeReserveInvoiceQuotaUseCase()
         ),  # type: ignore[arg-type]
         rfc_fingerprint=_FakeRfcFingerprint(),  # type: ignore[arg-type]
-        max_invoices_per_rfc=3,
     )
     return use_case, queue_publisher, fiscal_info_repository
 
@@ -401,9 +407,9 @@ def test_execute_rejects_uso_when_user_has_no_fiscal_info():
 
 
 def test_execute_rejects_batch_when_invoice_quota_is_exhausted():
-    quota_repository = _FakeInvoiceQuotaRepository(used=3)
+    reserve_use_case = _FakeReserveInvoiceQuotaUseCase(used=3)
     use_case, queue_publisher, _ = _build_use_case(
-        quota_repository=quota_repository
+        reserve_use_case=reserve_use_case
     )
 
     with pytest.raises(InvoiceQuotaExceededError) as exc_info:
@@ -426,7 +432,7 @@ def test_execute_rejects_batch_when_invoice_quota_is_exhausted():
         "quota_label": "gratis",
     }
     assert (
-        "Ya usaste 3 de 3 facturas gratis de este RFC"
+        "Ya usaste 3 de 3 facturas gratis"
         in exc_info.value.get_message()
     )
     assert (
@@ -437,9 +443,9 @@ def test_execute_rejects_batch_when_invoice_quota_is_exhausted():
 
 
 def test_execute_reports_requested_and_remaining_when_batch_does_not_fit():
-    quota_repository = _FakeInvoiceQuotaRepository(used=2)
+    reserve_use_case = _FakeReserveInvoiceQuotaUseCase(used=2)
     use_case, queue_publisher, _ = _build_use_case(
-        quota_repository=quota_repository
+        reserve_use_case=reserve_use_case
     )
 
     with pytest.raises(InvoiceQuotaExceededError) as exc_info:
@@ -460,16 +466,16 @@ def test_execute_reports_requested_and_remaining_when_batch_does_not_fit():
         "quota_label": "gratis",
     }
     assert "Tu solicitud de 2 facturas gratis excede el límite" in error.get_message()
-    assert "solo te queda 1 factura gratis en este RFC" in error.get_message()
+    assert "solo te queda 1 factura gratis" in error.get_message()
     assert "(2 de 3 usadas)" in error.get_message()
     assert "Reduce el lote a 1" in error.get_message()
     assert queue_publisher.enqueued == []
 
 
 def test_execute_reports_batch_larger_than_limit_without_used_invoices():
-    quota_repository = _FakeInvoiceQuotaRepository(used=0)
+    reserve_use_case = _FakeReserveInvoiceQuotaUseCase(used=0)
     use_case, queue_publisher, _ = _build_use_case(
-        quota_repository=quota_repository
+        reserve_use_case=reserve_use_case
     )
 
     with pytest.raises(InvoiceQuotaExceededError) as exc_info:
@@ -490,7 +496,7 @@ def test_execute_reports_batch_larger_than_limit_without_used_invoices():
         "quota_label": "gratis",
     }
     assert (
-        "El máximo es 3 facturas gratis por RFC y solicitaste 5"
+        "El máximo es 3 facturas gratis y solicitaste 5"
         in error.get_message()
     )
     assert "Reduce el lote a 3" in error.get_message()
@@ -498,9 +504,9 @@ def test_execute_reports_batch_larger_than_limit_without_used_invoices():
 
 
 def test_execute_ignores_quota_when_auto_billing_is_disabled():
-    quota_repository = _FakeInvoiceQuotaRepository(used=3)
+    reserve_use_case = _FakeReserveInvoiceQuotaUseCase(used=3)
     use_case, queue_publisher, _ = _build_use_case(
-        quota_repository=quota_repository
+        reserve_use_case=reserve_use_case
     )
 
     asyncio.run(
@@ -511,5 +517,6 @@ def test_execute_ignores_quota_when_auto_billing_is_disabled():
         )
     )
 
-    assert quota_repository.count_calls == []
+    assert reserve_use_case.subscription_checks == [_USER_ID]
+    assert reserve_use_case.precheck_calls == []
     assert queue_publisher.enqueued != []

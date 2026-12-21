@@ -117,6 +117,25 @@ class _FakeInvoiceQuotaRepository:
         return len(self.reserved) if self.allow else 3
 
 
+class _FakeReserveInvoiceQuotaUseCase:
+    def __init__(self, error: Exception | None = None) -> None:
+        self.error = error
+        self.calls: list[dict[str, Any]] = []
+
+    async def execute(
+        self, *, user_id: str, rfc_hash: str, receipt_id: int
+    ) -> None:
+        self.calls.append(
+            {
+                "user_id": user_id,
+                "rfc_hash": rfc_hash,
+                "receipt_id": receipt_id,
+            }
+        )
+        if self.error is not None:
+            raise self.error
+
+
 class _FakeBillingDetailRepository:
     def __init__(self, detail: dict[str, Any] | None = None) -> None:
         self._detail = detail or {"receipt_id": _RECEIPT_ID}
@@ -198,6 +217,7 @@ def _build_use_case(
     billing_detail_repository: _FakeBillingDetailRepository,
     billing_provider: _FakeBillingProvider | None = None,
     quota_repository: _FakeInvoiceQuotaRepository | None = None,
+    reserve_use_case: _FakeReserveInvoiceQuotaUseCase | None = None,
     file_storage: Any | None = None,
     queue_publisher: _FakeQueuePublisher | None = None,
     max_storage_retries: int = 3,
@@ -214,8 +234,10 @@ def _build_use_case(
         invoice_quota_repository=(
             quota_repository or _FakeInvoiceQuotaRepository()
         ),  # type: ignore[arg-type]
+        reserve_invoice_quota_use_case=(
+            reserve_use_case or _FakeReserveInvoiceQuotaUseCase()
+        ),  # type: ignore[arg-type]
         rfc_fingerprint=_FakeRfcFingerprint(),  # type: ignore[arg-type]
-        max_invoices_per_rfc=3,
         queue_publisher=queue_publisher,  # type: ignore[arg-type]
         max_storage_retries=max_storage_retries,
         storage_retry_delay_seconds=0,
@@ -282,8 +304,13 @@ def test_marks_billing_as_failed_when_provider_raises():
 def test_marks_quota_exceeded_and_skips_provider_when_limit_reached():
     detail_repository = _FakeBillingDetailRepository()
     quota_repository = _FakeInvoiceQuotaRepository(allow=False)
+    reserve_use_case = _FakeReserveInvoiceQuotaUseCase(
+        error=InvoiceQuotaExceededError(limit=3, used=3, requested=1)
+    )
     use_case, provider = _build_use_case(
-        detail_repository, quota_repository=quota_repository
+        detail_repository,
+        quota_repository=quota_repository,
+        reserve_use_case=reserve_use_case,
     )
 
     asyncio.run(
@@ -291,8 +318,8 @@ def test_marks_quota_exceeded_and_skips_provider_when_limit_reached():
     )
 
     assert provider.submitted == []
-    assert quota_repository.reserved[0]["receipt_id"] == _RECEIPT_ID
-    assert quota_repository.reserved[0]["max_invoices"] == 3
+    assert reserve_use_case.calls[0]["receipt_id"] == _RECEIPT_ID
+    assert quota_repository.released == []
     assert detail_repository.status_updates[0]["billing_status"] == (
         BillingStatus.QUOTA_EXCEEDED
     )
@@ -301,7 +328,7 @@ def test_marks_quota_exceeded_and_skips_provider_when_limit_reached():
         == InvoiceQuotaExceededError.default_error_code
     )
     assert detail_repository.status_updates[0]["billing_error_message"] == (
-        "Ya usaste 3 de 3 facturas gratis de este RFC; "
+        "Ya usaste 3 de 3 facturas gratis; "
         "tu solicitud de 1 factura gratis no se procesó."
     )
 
