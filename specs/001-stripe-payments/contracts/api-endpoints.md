@@ -306,9 +306,9 @@ Recibe eventos de Stripe. Este endpoint no usa Bearer; usa la firma de Stripe.
 
 | HTTP | `error_code` | Cuándo |
 | --- | --- | --- |
-| 400 | `STRIPE_SIGNATURE_INVALID` | Firma inválida, ausente o body alterado. |
-| 400 | `STRIPE_PAYLOAD_INVALID` | Payload no parseable o incompleto. |
-| 500 | `STRIPE_EVENT_PROCESSING_FAILED` | Error transitorio; Stripe debe reintentar. |
+| 400 | `PAYMENT_WEBHOOK_SIGNATURE_INVALID` | Firma inválida, ausente o body alterado. |
+| 400 | `PAYMENT_WEBHOOK_PAYLOAD_INVALID` | Payload no parseable o incompleto. |
+| 500 | `PAYMENT_WEBHOOK_PROCESSING_FAILED` | Error transitorio; Stripe debe reintentar. |
 
 **Reglas del contrato**
 
@@ -340,9 +340,9 @@ No se exponen endpoints para reembolsos, disputas, resolución de `REVIEW` ni re
 | `PAYMENT_PERSISTENCE_ERROR` | 500 | Error al persistir el pago. |
 | `SUBSCRIPTION_READ_ERROR` | 500 | Error al leer la suscripción. |
 | `PLAN_CATALOG_ERROR` | 500 | Catálogo inválido en runtime. |
-| `STRIPE_SIGNATURE_INVALID` | 400 | Firma de webhook inválida. |
-| `STRIPE_PAYLOAD_INVALID` | 400 | Payload de webhook inválido. |
-| `STRIPE_EVENT_PROCESSING_FAILED` | 500 | Fallo transitorio de procesamiento. |
+| `PAYMENT_WEBHOOK_SIGNATURE_INVALID` | 400 | Firma de webhook inválida. |
+| `PAYMENT_WEBHOOK_PAYLOAD_INVALID` | 400 | Payload de webhook inválido. |
+| `PAYMENT_WEBHOOK_PROCESSING_FAILED` | 500 | Fallo transitorio de procesamiento. |
 
 ## 7. Reglas de autenticación y autorización
 

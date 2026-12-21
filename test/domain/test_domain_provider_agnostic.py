@@ -14,6 +14,7 @@ PROVIDER_SPECIFIC_TERMS = (
     "provider_created_at",
     "last_provider_event_at",
     "StripePaymentEventType",
+    "Stripe",
     "stripe_schemas",
 )
 

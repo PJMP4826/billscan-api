@@ -25,11 +25,11 @@
 - Usar la verificación del SDK de Stripe (`Webhook.construct_event`), que es síncrona.
 - Respetar la tolerancia de timestamp del SDK; un evento demasiado viejo se rechaza como firma inválida.
 - Si la firma falta, es inválida o el body fue alterado:
-  - Responder `400` con `STRIPE_SIGNATURE_INVALID`.
+  - Responder `400` con `PAYMENT_WEBHOOK_SIGNATURE_INVALID`.
   - No persistir el evento.
   - No aplicar efectos.
 - Si el payload es parseable pero no tiene la forma esperada:
-  - Responder `400` con `STRIPE_PAYLOAD_INVALID`.
+  - Responder `400` con `PAYMENT_WEBHOOK_PAYLOAD_INVALID`.
 - La validación de firma no reemplaza la validación de `livemode`.
 
 ## 3. Flujo general
@@ -38,7 +38,7 @@
 flowchart TD
     A[POST /webhooks/stripe] --> B[Leer body crudo]
     B --> C{Firma válida}
-    C -- No --> D[400 STRIPE_SIGNATURE_INVALID]
+    C -- No --> D[400 PAYMENT_WEBHOOK_SIGNATURE_INVALID]
     C -- Sí --> E{livemode coincide}
     E -- No --> F[200 + log/auditoría]
     E -- Sí --> G{provider_event_id existe}
@@ -176,9 +176,9 @@ flowchart TD
 | Evento duplicado | `200` | `{"received": true}` |
 | Evento desconocido | `200` | `{"received": true}` |
 | `livemode` incorrecto | `200` | `{"received": true}` |
-| Firma inválida | `400` | Error `STRIPE_SIGNATURE_INVALID` |
-| Payload inválido | `400` | Error `STRIPE_PAYLOAD_INVALID` |
-| Error transitorio | `500` | Error `STRIPE_EVENT_PROCESSING_FAILED` |
+| Firma inválida | `400` | Error `PAYMENT_WEBHOOK_SIGNATURE_INVALID` |
+| Payload inválido | `400` | Error `PAYMENT_WEBHOOK_PAYLOAD_INVALID` |
+| Error transitorio | `500` | Error `PAYMENT_WEBHOOK_PROCESSING_FAILED` |
 
 ## 10. Seguridad y observabilidad
 
