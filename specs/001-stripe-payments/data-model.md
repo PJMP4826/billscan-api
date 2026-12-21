@@ -321,7 +321,7 @@ erDiagram
 | DEC-001 | Reset de `users`, `receipts`, `fiscal_info`, `regimenes`; sin backfill. |
 | DEC-002 | Catálogo fuera de la base de datos; no hay tabla `plans`. |
 | DEC-003 | Valores del catálogo usados en `payments.plan_code`, `amount_centavos` y límites. |
-| DEC-004 | No hay tablas ni campos de features. |
+| DEC-004 | No hay tabla de features ni entitlements persistidos; las descripciones comerciales viven en `PlanOffer`. |
 | DEC-005 | `user_subscriptions.current_period_*` nulos para FREE y no nulos para pagados. |
 | DEC-006 | `current_period_start/end` y `payments.period_start/end` con timestamps. |
 | DEC-007 | `invoice_quota_usages.user_id` y `period_start`. |
@@ -342,7 +342,7 @@ erDiagram
 | DEC-022 | `payments.checkout_token`, `metadata`, `idempotency_key` y estado PENDING. |
 | DEC-023 | Contrato de `GET /api/subscription`; sin `rfcs`. |
 | DEC-024 | Errores de dominio y contratos; no cambia tablas salvo estados. |
-| DEC-025 | Sin tablas/campos de features. |
+| DEC-025 | Decisión histórica de no exponer features, reemplazada para `GET /api/plans` por DEC-035; no hay persistencia en tablas. |
 | DEC-026 | Catálogo validado al construir; no hay tabla de catálogo. |
 | DEC-027 | `status = EXPIRED` sin estado de gracia. |
 | DEC-028 | Enums de pago y evento; sin reembolsos en el MVP. |

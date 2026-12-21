@@ -358,7 +358,7 @@ Como negocio, quiero que solo los eventos válidos y no duplicados de Stripe act
 | FR-032 | Devolver fechas nulas para FREE. | US6 |
 | FR-033 | Devolver respuesta de expirado con `plan: null`, `status: EXPIRED`, `plan_code` y `limits: {}`. | US6 |
 | FR-034 | Omitir `rfcs` en la respuesta de suscripción. | US6 |
-| FR-035 | Omitir features en planes y respuestas. | US6 |
+| FR-035 | Exponer descripción y features comerciales en `GET /api/plans`; omitir features de la respuesta de suscripción. | US6 |
 | FR-036 | Validar firma de webhooks Stripe. | US7 |
 | FR-037 | Hacer idempotente el procesamiento por `provider_event_id`. | US7 |
 | FR-038 | Persistir eventos antes de aplicar efectos. | US7 |

@@ -29,14 +29,14 @@ Este documento conserva las decisiones de negocio, flujo y técnicas que dieron 
 - **Alternativas descartadas**: Planes por cantidad de RFCs; planes con features diferenciadas; precios en USD o multi-moneda.
 - **Impacto / Consecuencias**: Los precios viven en el catálogo. Cualquier cambio comercial requiere nueva versión del catálogo. La UI debe mostrar MXN. _(BR-001, BR-002, BR-003, BR-004, BR-005, BR-006, FR-005)_
 
-## DEC-004: Los planes solo se diferencian por facturas y regla de RFC
+## DEC-004: Capacidades comunes y diferencias de plan
 
 - **Categoría**: Negocio / Técnica
-- **Contexto**: La propuesta inicial incluía features como extracción de CSF y facturación automática. El usuario decidió eliminar esa declaración.
-- **Decisión**: No modelar features ni permisos por plan. Todos los planes tienen las mismas capacidades; solo cambian el límite de facturas y la regla de RFC (FREE = 1, pagados = ilimitados).
+- **Contexto**: Los planes comparten las capacidades del producto, pero la interfaz comercial necesita presentar qué incluye cada oferta.
+- **Decisión**: No modelar permisos ni entitlements por feature. Mantener las capacidades comunes en las ofertas del catálogo para su presentación comercial; las diferencias de acceso siguen determinadas por el límite de facturas y la regla de RFC (FREE = 1, pagados = ilimitados).
 - **Justificación**: Evita sobreingeniería, simplifica el dominio y refleja el MVP real: el valor comercial está en la cantidad de facturas.
 - **Alternativas descartadas**: `FeatureCode`, `PlanFeature`, flags por plan, entitlements genéricos.
-- **Impacto / Consecuencias**: No hay campos de features en `Plan` ni en respuestas. Si en el futuro se requieren features, se agrega un modelo nuevo. _(BR-007, FR-035, DEC-025)_
+- **Impacto / Consecuencias**: Las features descriptivas viven en `PlanOffer` y `GET /api/plans`, no en `Plan` ni en la respuesta de suscripción. No controlan permisos de ejecución. _(BR-007, FR-035, DEC-025, DEC-035)_
 
 ## DEC-005: FREE vitalicio y planes pagados mensuales con periodicidad explícita
 
@@ -220,6 +220,8 @@ Este documento conserva las decisiones de negocio, flujo y técnicas que dieron 
 
 ## DEC-025: Eliminar features de planes y respuestas
 
+- **Estado**: Reemplazada por DEC-035 para el catálogo comercial; las respuestas de suscripción continúan sin features.
+
 - **Categoría**: Técnica / Negocio
 - **Contexto**: La declaración de features agregaba complejidad sin uso real en el MVP.
 - **Decisión**: No modelar features ni exponerlas. El catálogo y la suscripción solo describen plan, periodicidad, precio, estado y límites de facturas.
@@ -307,3 +309,12 @@ Este documento conserva las decisiones de negocio, flujo y técnicas que dieron 
 - **Justificación**: El límite contratado queda congelado por compra y periodo sin introducir un contador que pueda desincronizarse. El diseño actual de pagos es suficiente para el alcance del MVP y evita joins y estados duplicados innecesarios.
 - **Alternativas descartadas**: Contadores materializados de usadas/restantes; calcular siempre el límite desde el catálogo; tabla de cuota por plan; separar `payments` en `checkout_sessions`, `subscription_periods` e historial de estados.
 - **Impacto / Consecuencias**: La migración `8a1f3c7d9e20` agrega columnas y constraints; `Payment.contracted_invoices_limit` es obligatorio y `UserSubscription.contracted_invoices_limit` es nulo en FREE y positivo en pagado. El snapshot se conserva al expirar y se reemplaza en la renovación. _(BR-031, FR-049, DEC-002, DEC-007, DEC-010)_
+
+## DEC-035: Descripción y features comerciales en las ofertas
+
+- **Categoría**: Negocio / API
+- **Contexto**: La UI de precios necesita una recomendación breve para cada plan y una lista de lo que ofrece.
+- **Decisión**: Añadir `description` y `features` a `PlanOffer` y exponerlos en `GET /api/plans`. Estos textos son contenido comercial, no permisos ni garantías de procesamiento. No se incluyen en `GET /api/subscription`.
+- **Justificación**: Permite mostrar la oferta y orientar la selección del plan sin introducir un sistema genérico de entitlements.
+- **Alternativas descartadas**: Ocultar las features del catálogo; agregarlas a `Plan`; usarlas como flags de acceso.
+- **Impacto / Consecuencias**: Cada oferta debe tener una descripción no vacía y sus features ordenadas como se mostrarán al usuario. _(BR-007, FR-035, DEC-004)_

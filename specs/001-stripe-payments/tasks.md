@@ -41,7 +41,7 @@
 
 - [x] T007 [US2] Crear `src/domain/enums/plan_code.py` y `src/domain/enums/plan_periodicity.py` con los cinco planes y las periodicidades `LIFETIME` y `MONTHLY`. — _Refs: BR-001, BR-002, FR-005, DEC-003, DEC-005_
 - [x] T008 [P] [US2] Crear `src/domain/value_objects/limit_value.py` y `src/domain/value_objects/price.py` con validaciones de límite, monto positivo y moneda MXN. — _Refs: BR-002 a BR-006, DEC-003_
-- [x] T009 [US2] Crear `src/domain/value_objects/plan.py` y `src/domain/value_objects/plan_offer.py` sin features ni `rfcs`; incluir `is_paid` y `is_purchasable`. — _Refs: BR-007, FR-035, DEC-004, DEC-025_
+- [x] T009 [US2] Crear `src/domain/value_objects/plan.py` y `src/domain/value_objects/plan_offer.py`; el plan no contiene `rfcs` ni permisos por feature, e incluye `is_paid` y `is_purchasable`. — _Refs: BR-007, FR-035, DEC-004, DEC-025_
 - [x] T010 [P] [US1] Crear `src/domain/enums/subscription_status.py` y `src/domain/enums/payment_status.py` con los estados acordados; `StripePaymentEventType` como schema Pydantic en `src/infrastructure/schemas/stripe_schemas/`. — _Refs: BR-012, BR-013, BR-019, FR-045, DEC-008, DEC-028_
 - [x] T011 [US3] Crear `src/domain/entities/user_subscription.py`, `src/domain/entities/payment.py`, `src/domain/entities/payment_event.py` y `src/domain/entities/free_rfc_claim.py` con validaciones de estado, fechas y snapshot `contracted_invoices_limit`; enums `PaymentProvider`, `PaymentEnvironment`, `PaymentEventKind` y `PaymentEventOutcome` para mantener el dominio agnóstico al proveedor. — _Refs: BR-012, BR-016, BR-019, BR-021, BR-031, FR-013, FR-023, FR-049, DEC-008, DEC-012, DEC-013, DEC-034_
 - [x] T012 [US3] Implementar `src/domain/services/period_calculator.py` con aniversario exacto, `America/Mexico_City` y clamp de fin de mes. — _Refs: BR-016, BR-017, FR-012, NFR-008, DEC-006_
@@ -58,7 +58,7 @@
 - Un catálogo incompleto o con precios inválidos falla al construirse.
 - FREE no tiene precio; los pagados sí.
 - El cálculo de periodo cubre los casos borde de fin de mes.
-- No existen features ni `rfcs` en el modelo de plan.
+- `Plan` no contiene features ni `rfcs`; los textos comerciales pertenecen a `PlanOffer`.
 - El dominio no referencia tipos ni campos exclusivos de Stripe; el mapeo de eventos de Stripe vive en infraestructura.
 
 ## Fase 2 — Suscripciones, cuota y RFC
@@ -93,7 +93,7 @@
 
 ## Fase 3 — API de planes y suscripción
 
-- [x] T035 [US6] Crear `src/application/dtos/plan_dto.py` y `src/application/dtos/subscription_dto.py` con las formas de respuesta acordadas, sin `rfcs` ni features. — _Refs: BR-007, BR-029, FR-030, FR-031, FR-034, FR-035, DEC-023, DEC-025_
+- [x] T035 [US6] Crear `src/application/dtos/plan_dto.py` y `src/application/dtos/subscription_dto.py`; el DTO de planes incluye textos comerciales y suscripción omite `rfcs` y features. — _Refs: BR-007, BR-029, FR-030, FR-031, FR-034, FR-035, DEC-023, DEC-025, DEC-035_
 - [x] T036 [US6] Implementar `src/application/use_cases/list_plans_use_case.py` usando el catálogo y el orden de planes. — _Refs: FR-005, FR-030, DEC-002, DEC-003_
 - [x] T037 [US6] Implementar `src/application/use_cases/get_subscription_use_case.py` para FREE con fechas nulas, pagado activo usando `user_subscriptions.contracted_invoices_limit`, y vencido con `plan: null`, `status: EXPIRED`, `plan_code` y `limits: {}`. — _Refs: BR-010, BR-011, BR-013, BR-027, BR-029, BR-031, FR-031, FR-032, FR-033, FR-034, FR-049, DEC-023, DEC-027, DEC-034_
 - [x] T038 [US6] Crear `api/http/controllers/list_plans_controller.py` y `api/http/controllers/get_subscription_controller.py` con el envelope `status/data`. — _Refs: FR-030, FR-031, DEC-023_
@@ -103,7 +103,7 @@
 
 **Checkpoint de validación Fase 3**
 
-- `GET /api/plans` devuelve los cinco planes en orden y sin features.
+- `GET /api/plans` devuelve los cinco planes en orden, con descripción y features comerciales.
 - `GET /api/subscription` de FREE devuelve fechas nulas y límite 3.
 - `GET /api/subscription` de pagado devuelve fechas y límites del periodo tomados del snapshot.
 - `GET /api/subscription` de vencido devuelve la forma acordada y `limits: {}`.

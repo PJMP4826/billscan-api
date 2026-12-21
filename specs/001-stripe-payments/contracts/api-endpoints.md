@@ -34,7 +34,8 @@
 ```
 
 - Las fechas se serializan en ISO 8601 con zona horaria.
-- No se incluye `rfcs` ni features en ninguna respuesta de planes o suscripción.
+- El catálogo de planes incluye `description` y `features` para presentación comercial.
+- La respuesta de suscripción no incluye `rfcs` ni `features`.
 - Los secretos de Stripe y `checkout_token` no se registran en logs.
 
 ## 1. `GET /api/plans`
@@ -60,14 +61,29 @@ Devuelve el catálogo de planes disponibles para la UI y la landing de precios.
       {
         "code": "free",
         "name": "Prueba gratis",
+        "description": "Para probar la facturación de tus primeros tickets.",
         "periodicity": "LIFETIME",
         "price": null,
         "invoices_limit": 3,
-        "is_purchasable": false
+        "is_purchasable": false,
+        "features": [
+          "1 RFC para facturar",
+          "3 facturas gratis",
+          "Disponible en web y app móvil",
+          "Escaneo inteligente de tickets",
+          "Facturación automática de tickets elegibles",
+          "Respuesta de facturación en minutos",
+          "Descarga de facturas en XML y PDF",
+          "Control y seguimiento de gastos",
+          "Historial de tickets y facturas",
+          "Configuración de datos fiscales",
+          "Notificaciones sobre el estado de tus facturas"
+        ]
       },
       {
         "code": "emprendedor",
         "name": "Emprendedor",
+        "description": "Ideal para empezar a automatizar tu facturación.",
         "periodicity": "MONTHLY",
         "price": {
           "amount_centavos": 9900,
@@ -75,7 +91,20 @@ Devuelve el catálogo de planes disponibles para la UI y la landing de precios.
           "amount": "99.00"
         },
         "invoices_limit": 10,
-        "is_purchasable": true
+        "is_purchasable": true,
+        "features": [
+          "RFCs ilimitados (uno activo a la vez)",
+          "Soporte prioritario",
+          "Disponible en web y app móvil",
+          "Escaneo inteligente de tickets",
+          "Facturación automática de tickets elegibles",
+          "Respuesta de facturación en minutos",
+          "Descarga de facturas en XML y PDF",
+          "Control y seguimiento de gastos",
+          "Historial de tickets y facturas",
+          "Configuración de datos fiscales",
+          "Notificaciones sobre el estado de tus facturas"
+        ]
       }
     ]
   }
@@ -87,7 +116,8 @@ Devuelve el catálogo de planes disponibles para la UI y la landing de precios.
 - El orden es el definido por el catálogo: FREE, Emprendedor, Standard, Pro, Plus.
 - FREE tiene `price: null` y `is_purchasable: false`.
 - Los pagados tienen precio y `is_purchasable: true`.
-- No se exponen features.
+- `description` contiene una recomendación breve de para quién es el plan.
+- `features` contiene las descripciones comerciales visibles para ese plan.
 
 ### Errores
 
@@ -187,7 +217,7 @@ Devuelve el plan actual, estado, fechas y consumo del usuario autenticado.
 - FREE: `current_period_start` y `current_period_end` son `null`.
 - Vencido: `plan: null`, `subscription.status: "EXPIRED"`, `plan_code` del último plan y `limits: {}`.
 - No se incluye `rfcs`.
-- No se incluyen features.
+- No se incluyen features en la respuesta de suscripción.
 - `used` cuenta reservas y consumos del periodo correspondiente; no incluye liberados.
 - `remaining` nunca es negativo.
 - Para planes pagados, `limits.invoices_per_period.limit` usa el snapshot `user_subscriptions.contracted_invoices_limit`; para FREE usa el límite del catálogo.

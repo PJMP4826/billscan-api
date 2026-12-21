@@ -210,7 +210,7 @@ Modelar planes, límites, precios, periodicidad, estados y cálculo de periodos 
 - Un catálogo inválido falla al construirse.
 - FREE no tiene precio; todos los pagados tienen precio.
 - El cálculo de periodo cubre 31 de enero, 29 de febrero y meses de 30 días.
-- No hay features ni `rfcs` en el modelo de plan.
+- No hay features ni `rfcs` en `Plan`; las ofertas del catálogo sí exponen textos comerciales.
 - El dominio no referencia tipos ni campos exclusivos de Stripe; los mapeos de proveedor viven en infraestructura y los DTOs/mappers genéricos en aplicación.
 
 ### Fase 2 — Suscripciones, cuota y RFC
@@ -277,7 +277,7 @@ Exponer el catálogo y el estado de suscripción con contratos estables para la 
 **Riesgos**
 
 - Diferencias entre la forma de respuesta y lo que espera la UI.
-- Exponer `rfcs` o features por accidente.
+- Exponer `rfcs` o features por accidente en `GET /api/subscription`.
 - Devolver 404 en lugar de una respuesta de expirado.
 - Inconsistencia entre `GET /api/plans` y checkout.
 
@@ -287,7 +287,7 @@ Exponer el catálogo y el estado de suscripción con contratos estables para la 
 - `GET /api/subscription` de FREE devuelve `current_period_start: null` y `current_period_end: null`.
 - `GET /api/subscription` de pagado devuelve fechas y límites del periodo.
 - `GET /api/subscription` de vencido devuelve la forma acordada.
-- Ninguna respuesta contiene `rfcs` ni features.
+- Ninguna respuesta contiene `rfcs`; solo el catálogo de planes contiene features comerciales.
 - Las pruebas de contrato pasan.
 
 ### Fase 4 — Pagos, Stripe y webhooks
