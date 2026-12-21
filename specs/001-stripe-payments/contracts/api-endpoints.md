@@ -9,7 +9,7 @@
 ## Convenciones generales
 
 - Base path: `/api` para endpoints de negocio; `/webhooks` para receptores de proveedores.
-- Autenticación: `Authorization: Bearer <clerk_token>` en todos los endpoints de negocio.
+- Autenticación: `Authorization: Bearer <clerk_token>` en todos los endpoints de negocio, excepto `GET /api/plans`, que es público para la landing de precios.
 - Formato de éxito:
 
 ```json
@@ -39,13 +39,13 @@
 
 ## 1. `GET /api/plans`
 
-Devuelve el catálogo de planes disponibles para la UI.
+Devuelve el catálogo de planes disponibles para la UI y la landing de precios.
 
 | Atributo | Valor |
 | --- | --- |
 | Método | `GET` |
 | Ruta | `/api/plans` |
-| Auth | Bearer Clerk obligatorio. |
+| Auth | Público; sin Bearer. |
 | Idempotencia | No aplica; operación de lectura. |
 | Historias | US2, US6 |
 | Requisitos | FR-005, FR-030, BR-001, BR-002, BR-003, BR-004, BR-005, BR-006, BR-007 |
@@ -93,7 +93,6 @@ Devuelve el catálogo de planes disponibles para la UI.
 
 | HTTP | `error_code` | Cuándo |
 | --- | --- | --- |
-| 401 | `MISSING_AUTHORIZATION_HEADER` / `INVALID_TOKEN` | Falta token o es inválido. |
 | 500 | `PLAN_CATALOG_ERROR` | Catálogo inválido o no disponible en runtime. |
 
 ## 2. `GET /api/subscription`
@@ -346,7 +345,7 @@ No se exponen endpoints para reembolsos, disputas, resolución de `REVIEW` ni re
 
 ## 7. Reglas de autenticación y autorización
 
-- Todos los endpoints de negocio requieren un token válido de Clerk.
+- Todos los endpoints de negocio requieren un token válido de Clerk, excepto `GET /api/plans`, que es público para la landing de precios.
 - El usuario solo puede consultar y operar sobre su propia suscripción y sus propios pagos.
 - El endpoint de webhook no acepta tokens de usuario; solo firma de Stripe.
 - No se confía en `user_id` enviado por el cliente; se toma de la identidad autenticada.

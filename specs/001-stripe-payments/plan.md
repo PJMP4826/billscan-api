@@ -265,7 +265,7 @@ Exponer el catálogo y el estado de suscripción con contratos estables para la 
 
 **Entregables**
 
-- `GET /api/plans`.
+- `GET /api/plans` público, sin Bearer, para la UI y la landing de precios.
 - `GET /api/subscription`.
 - DTOs, controllers, requests y rutas.
 - Respuesta FREE con fechas nulas.
