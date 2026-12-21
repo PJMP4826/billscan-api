@@ -1,3 +1,6 @@
+from collections.abc import Callable
+
+from src.application.use_cases.claim_free_rfc_use_case import ClaimFreeRfcUseCase
 from src.application.use_cases.persist_fiscal_info_use_case import (
     PersistFiscalInfoUseCase,
 )
@@ -5,9 +8,8 @@ from src.domain.ports.billing_customer_info_extractor_port import (
     BillingCustomerInfoExtractorPort,
 )
 from src.domain.ports.data_encryptor import DataEncryptor
-from src.domain.ports.repositories.fiscal_info_repository_port import (
-    FiscalInfoRepositoryPort,
-)
+from src.domain.ports.rfc_fingerprint_port import RfcFingerprintPort
+from src.domain.ports.unit_of_work_port import UnitOfWorkPort
 from src.domain.value_objects.user_id import UserId
 
 
@@ -24,12 +26,17 @@ class CreateFiscalInfoFromCsfUseCase(PersistFiscalInfoUseCase):
 
     def __init__(
         self,
-        fiscal_info_repository: FiscalInfoRepositoryPort,
+        unit_of_work_factory: Callable[[], UnitOfWorkPort],
         encryptor: DataEncryptor,
         extractor: BillingCustomerInfoExtractorPort,
+        rfc_fingerprint: RfcFingerprintPort,
+        claim_free_rfc_use_case: ClaimFreeRfcUseCase,
     ) -> None:
         super().__init__(
-            fiscal_info_repository=fiscal_info_repository, encryptor=encryptor
+            unit_of_work_factory=unit_of_work_factory,
+            encryptor=encryptor,
+            rfc_fingerprint=rfc_fingerprint,
+            claim_free_rfc_use_case=claim_free_rfc_use_case,
         )
         self._extractor = extractor
 

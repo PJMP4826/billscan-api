@@ -20,6 +20,7 @@ class FiscalInfoRepositoryPort(ABC):
         self,
         user_id: str,
         rfc: str,
+        rfc_hash: str,
         razon_social: str,
         email: str,
         cp: str,
@@ -59,6 +60,11 @@ class FiscalInfoRepositoryPort(ABC):
             FiscalInfoNotFoundError: si el usuario no tiene información fiscal
                 registrada.
         """
+        pass
+
+    @abstractmethod
+    async def get_rfc_hash_by_user_id(self, user_id: str) -> str | None:
+        """Obtiene el hash del RFC actual o ``None`` si no hay fiscal_info."""
         pass
 
     @abstractmethod
