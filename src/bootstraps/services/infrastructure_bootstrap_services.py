@@ -4,6 +4,8 @@ from fastapi import BackgroundTasks
 _facturagpt_billing_adapter_instance = None
 _browser_use_billing_adapter_instance = None
 _facturagpt_webhook_handler_instance = None
+_stripe_gateway_instance = None
+_stripe_webhook_handler_instance = None
 _token_verifier_adapter_instance = None
 _expo_push_adapter_instance = None
 
@@ -101,6 +103,33 @@ def get_plan_catalog():
     )
 
     return HardcodedPlanCatalogAdapter()
+
+
+def get_stripe_gateway():
+    global _stripe_gateway_instance
+    if _stripe_gateway_instance is None:
+        from src.infrastructure.adapters.payment_providers.stripe.stripe_gateway import (
+            StripeGateway,
+        )
+
+        _stripe_gateway_instance = StripeGateway(
+            secret_key=settings.stripe_secret_key,
+            api_version=settings.stripe_api_version,
+        )
+    return _stripe_gateway_instance
+
+
+def get_stripe_webhook_handler():
+    global _stripe_webhook_handler_instance
+    if _stripe_webhook_handler_instance is None:
+        from src.infrastructure.adapters.payment_providers.stripe.stripe_webhook_handler import (
+            StripeWebhookHandler,
+        )
+
+        _stripe_webhook_handler_instance = StripeWebhookHandler(
+            webhook_secret=settings.stripe_webhook_secret
+        )
+    return _stripe_webhook_handler_instance
 
 
 def get_facturagpt_billing_adapter():

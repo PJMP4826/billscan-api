@@ -412,6 +412,51 @@ def get_list_plans_use_case():
     return ListPlansUseCase(plan_catalog=get_plan_catalog())
 
 
+def get_create_checkout_use_case():
+    from src.application.use_cases.create_checkout_use_case import (
+        CreateCheckoutUseCase,
+    )
+    from src.bootstraps.services.infrastructure_bootstrap_services import (
+        get_plan_catalog,
+        get_stripe_gateway,
+    )
+    from src.domain.enums.payment_provider import PaymentProvider
+    from .repositories.repositories_bootstrap import get_sql_unit_of_work
+
+    return CreateCheckoutUseCase(
+        unit_of_work_factory=get_sql_unit_of_work,
+        plan_catalog=get_plan_catalog(),
+        payment_gateway=get_stripe_gateway(),
+        provider=PaymentProvider.STRIPE,
+        checkout_ttl_seconds=settings.payment_checkout_ttl_seconds,
+    )
+
+
+def get_handle_stripe_webhook_use_case():
+    from src.application.use_cases.handle_stripe_webhook_use_case import (
+        HandleStripeWebhookUseCase,
+    )
+    from src.bootstraps.services.infrastructure_bootstrap_services import (
+        get_stripe_webhook_handler,
+    )
+    from src.domain.enums.payment_environment import PaymentEnvironment
+    from src.domain.services.period_calculator import PeriodCalculator
+    from .repositories.repositories_bootstrap import get_sql_unit_of_work
+
+    expected_environment = PaymentEnvironment.LIVE
+    if not settings.stripe_livemode:
+        expected_environment = PaymentEnvironment.TEST
+
+    return HandleStripeWebhookUseCase(
+        unit_of_work_factory=get_sql_unit_of_work,
+        webhook_handler=get_stripe_webhook_handler(),
+        period_calculator=PeriodCalculator(
+            timezone_name=settings.billing_timezone
+        ),
+        expected_environment=expected_environment,
+    )
+
+
 def get_get_subscription_use_case():
     from src.application.use_cases.get_subscription_use_case import (
         GetSubscriptionUseCase,
