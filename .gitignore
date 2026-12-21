@@ -3,7 +3,8 @@
 *.pyc
 __pycache__/
 *.log
-scripts/
+scripts/*
+!scripts/reset_stripe_payments_data.py
 tests/
 uploads/
 graphify-out/
