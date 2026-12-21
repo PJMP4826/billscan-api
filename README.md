@@ -22,10 +22,14 @@ API REST para la facturación de tickets de compra. Recibe imágenes de tickets,
    - [`POST /api/fiscal-info/csf`](#post-apifiscal-infocsf)
    - [`GET /api/fiscal-info`](#get-apifiscal-info)
    - [`GET /api/fiscal-info/regimens`](#get-apifiscal-inforegimens)
+   - [`GET /api/plans`](#get-apiplans)
+   - [`POST /api/payments/checkout`](#post-apipaymentscheckout)
+   - [`GET /api/subscription`](#get-apisubscription)
    - [`GET /api/reporting/receipts/count`](#get-apireportingreceiptscount)
    - [`GET /api/reporting/completed-billing`](#get-apireportingcompleted-billing)
    - [`GET /api/reporting/recent-activity`](#get-apireportingrecent-activity)
    - [`POST /webhooks/facturagpt`](#post-webhooksfacturagpt)
+   - [`POST /webhooks/stripe`](#post-webhooksstripe)
 7. [Procesamiento asíncrono y documentación de jobs](#procesamiento-asíncrono-y-documentación-de-jobs)
 8. [Catálogo de excepciones](#catálogo-de-excepciones)
 9. [Errores HTTP genéricos](#errores-http-genéricos)
@@ -40,8 +44,8 @@ API REST para la facturación de tickets de compra. Recibe imágenes de tickets,
 
 BillScan expone dos superficies HTTP:
 
-- **API HTTP autenticada** bajo el prefijo `/api`, protegida con tokens JWT emitidos por Clerk. Cubre la captura de tickets (multipart), la información fiscal del usuario (incluyendo extracción desde la Constancia de Situación Fiscal), la consulta de CFDI emitidos y reportes agregados.
-- **Webhooks** bajo `/webhooks`, autenticados mediante firma HMAC (`FacturaGPT`), que reciben de forma asíncrona el resultado de las solicitudes de facturación.
+- **API HTTP autenticada** bajo el prefijo `/api`, protegida con tokens JWT emitidos por Clerk, excepto `GET /api/plans`, que es público. Cubre tickets, información fiscal, CFDI, reportes, catálogo y suscripciones.
+- **Webhooks** bajo `/webhooks`: FacturaGPT verifica una firma HMAC y Stripe verifica `Stripe-Signature`; ambos reciben eventos de proveedores sin autenticación Bearer.
 
 El flujo de negocio principal es:
 
@@ -51,6 +55,7 @@ El flujo de negocio principal es:
 4. `initiate_billing` reserva cuota de facturación por RFC y envía la solicitud a FacturaGPT.
 5. FacturaGPT devuelve el resultado mediante `POST /webhooks/facturagpt`, que encola el job `process_facturagpt_webhook`.
 6. El cliente consulta el estado y los CFDI resultantes mediante `GET /api/receipts`, `GET /api/receipts/{receipt_uuid}`, `GET /api/cfdis` y `GET /api/cfdis/{receipt_uuid}`.
+7. Para adquirir un plan, el cliente consulta `GET /api/plans`, crea un pago con `POST /api/payments/checkout` y obtiene su estado y consumo con `GET /api/subscription`. Stripe confirma el resultado mediante `POST /webhooks/stripe`.
 
 ## Arquitectura
 
@@ -72,7 +77,7 @@ Arquitectura por capas con separación entre dominio, aplicación, infraestructu
 - Clerk (`clerk-backend-api`) para autenticación JWT.
 - Google Gemini (`google-genai`, `llama-index-*`) para extracción de tickets.
 - Cloudflare R2 (compatible S3, vía `boto3`) o disco local para almacenamiento.
-- FacturaGPT vía HTTP (`httpx`) como proveedor de facturación.
+- FacturaGPT vía HTTP (`httpx`) como proveedor de facturación y Stripe como pasarela de pagos.
 - Cola en memoria: `fastapi.BackgroundTasks` y `asyncio.create_task`. **No hay Celery, Redis ni scheduler de tareas programadas.**
 
 Documentación interactiva autogenerada por FastAPI: `GET /docs`, `GET /redoc`, `GET /openapi.json`.
@@ -80,6 +85,8 @@ Documentación interactiva autogenerada por FastAPI: `GET /docs`, `GET /redoc`, 
 ## Autenticación
 
 Todos los endpoints `/api/*` requieren `Authorization: Bearer <JWT>` emitido por Clerk (esquema `HTTPBearer`, `auto_error=False`). El webhook `POST /webhooks/facturagpt` **no** usa Bearer; se autentica con firma HMAC.
+
+`GET /api/plans` es la única excepción pública a la autenticación de `/api/*`; no requiere token. Los webhooks `POST /webhooks/facturagpt` y `POST /webhooks/stripe` tampoco usan Bearer y verifican, respectivamente, HMAC y `Stripe-Signature`.
 
 La dependencia `get_current_user_id` valida el token con el adaptador de Clerk y, a continuación, ejecuta `EnsureUserExistsUseCase`, que crea el registro del usuario si no existe.
 
@@ -123,10 +130,14 @@ Las respuestas `401` de autenticación incluyen la cabecera `WWW-Authenticate: B
 | `POST` | `/api/fiscal-info/csf` | Crea o actualiza información fiscal extraída de una CSF. | `200` / `201` |
 | `GET` | `/api/fiscal-info` | Consulta la información fiscal del usuario. | `200` |
 | `GET` | `/api/fiscal-info/regimens` | Lista los regímenes fiscales del RFC del usuario. | `200` |
+| `GET` | `/api/plans` | Catálogo público de planes y precios. | `200` |
+| `POST` | `/api/payments/checkout` | Crea o reutiliza un pago pendiente de un plan pagado. | `201` |
+| `GET` | `/api/subscription` | Consulta el plan, estado y consumo del usuario. | `200` |
 | `GET` | `/api/reporting/receipts/count` | Resumen de conteos de tickets. | `200` |
 | `GET` | `/api/reporting/completed-billing` | Resumen de facturación completada por periodo. | `200` |
 | `GET` | `/api/reporting/recent-activity` | Actividad reciente con filtros. | `200` |
 | `POST` | `/webhooks/facturagpt` | Recepción de webhooks de FacturaGPT. | `200` |
+| `POST` | `/webhooks/stripe` | Recepción y procesamiento de eventos de pago de Stripe. | `200` |
 
 Los endpoints `/docs`, `/redoc` y `/openapi.json` son rutas automáticas de FastAPI y no forman parte del contrato de negocio.
 
@@ -2596,6 +2607,198 @@ Resto de ejemplos JSON de las excepciones listadas:
 
 ---
 
+### `GET /api/plans`
+
+**Propósito:** Devuelve el catálogo de planes para la UI o landing. No requiere autenticación.
+
+**Content-Type:** `application/json`.
+
+#### Planes publicados actualmente
+
+| Código | Nombre | Periodicidad | Facturas por periodo | Precio mensual |
+|---|---|---|---:|---:|
+| `free` | Prueba gratis | `LIFETIME` | 3 | Sin costo |
+| `emprendedor` | Emprendedor | `MONTHLY` | 10 | $99.00 MXN |
+| `standard` | Standard | `MONTHLY` | 30 | $249.00 MXN |
+| `pro` | Pro | `MONTHLY` | 80 | $659.00 MXN |
+| `plus` | Plus | `MONTHLY` | 200 | $1,649.00 MXN |
+
+#### Ejemplo cURL
+
+```bash
+curl -X GET "https://api.example.com/api/plans"
+```
+
+#### Respuesta exitosa
+
+**HTTP Status:** `200 OK`
+
+```json
+{
+  "status": 200,
+  "data": {
+    "plans": [
+      {
+        "code": "free",
+        "name": "Prueba gratis",
+        "periodicity": "LIFETIME",
+        "price": null,
+        "invoices_limit": 3,
+        "is_purchasable": false
+      },
+      {
+        "code": "emprendedor",
+        "name": "Emprendedor",
+        "periodicity": "MONTHLY",
+        "price": {
+          "amount_centavos": 9900,
+          "currency": "mxn",
+          "amount": "99.00"
+        },
+        "invoices_limit": 10,
+        "is_purchasable": true
+      }
+    ]
+  }
+}
+```
+
+`price.amount_centavos` está expresado en centavos; `price.amount` es una cadena decimal. FREE no tiene precio y no se puede comprar. El catálogo no expone features. Si el catálogo no está disponible, se devuelve `500 PLAN_CATALOG_ERROR`.
+
+---
+
+### `POST /api/payments/checkout`
+
+**Propósito:** Crea o reutiliza un pago pendiente de un plan de pago. Stripe crea un `PaymentIntent`; este endpoint no devuelve una URL de checkout alojada.
+
+**Content-Type:** `application/json`.
+
+**Autenticación:** Bearer de Clerk.
+
+#### Request Body
+
+Envía únicamente el código de un plan pagado:
+
+```json
+{
+  "plan_code": "emprendedor"
+}
+```
+
+Los valores admitidos son `emprendedor`, `standard`, `pro` y `plus`. FREE no se puede comprar mediante checkout. Campos adicionales como precio, `user_id` o `price_id` se rechazan.
+
+#### Ejemplo cURL
+
+```bash
+curl -X POST \
+  "https://api.example.com/api/payments/checkout" \
+  -H "Authorization: Bearer <token-de-clerk>" \
+  -H "Content-Type: application/json" \
+  -d '{"plan_code":"emprendedor"}'
+```
+
+#### Respuesta exitosa
+
+**HTTP Status:** `201 Created`
+
+```json
+{
+  "status": 201,
+  "data": {
+    "payment_id": 42,
+    "plan_code": "emprendedor",
+    "amount_centavos": 9900,
+    "currency": "mxn",
+    "status": "PENDING",
+    "provider_payment_id": "pi_...",
+    "checkout_token": "pi_..._secret_..."
+  }
+}
+```
+
+| Campo | Descripción |
+|---|---|
+| `payment_id` | Identificador interno del pago. |
+| `plan_code` | Código del plan elegido. |
+| `amount_centavos`, `currency` | Importe y moneda que se cobran en Stripe. |
+| `status` | Estado interno del pago; normalmente `PENDING` al iniciar checkout. |
+| `provider_payment_id` | Identificador del `PaymentIntent` de Stripe; puede ser `null` si el proveedor no lo devolvió. |
+| `checkout_token` | `client_secret` opaco del `PaymentIntent`, usado por el cliente para confirmar el pago con Stripe; puede ser `null`. No se debe registrar en logs ni usar como confirmación de pago. |
+
+Los reintentos reutilizan un pago pendiente compatible del mismo usuario y plan dentro del plazo configurado (15 minutos por defecto). No se crea otro pago mientras el usuario tenga un plan pagado activo o un pago en revisión manual.
+
+#### Excepciones y respuestas de error
+
+| HTTP Status | `error_code` | Condición |
+|---|---|---|
+| `400` | `VALIDATION_ERROR` | Falta `plan_code`, el body no es válido o contiene campos extra. |
+| `401` | `MISSING_AUTHORIZATION_HEADER` / `INVALID_TOKEN` | Falta o es inválido el token de Clerk. |
+| `409` | `ACTIVE_SUBSCRIPTION_EXISTS` | El usuario ya tiene un plan pagado activo. |
+| `409` | `PAYMENT_REVIEW_IN_PROGRESS` | Hay un pago pendiente de revisión manual. |
+| `422` | `INVALID_PLAN_CODE` | El código no corresponde a un plan pagado admitido. |
+| `500` | `PLAN_NOT_FOUND_IN_CATALOG` | El plan pagado no está disponible en el catálogo interno. |
+| `500` | `PAYMENT_PROVIDER_ERROR` | Stripe no pudo iniciar el pago. |
+| `500` | `PAYMENT_PERSISTENCE_ERROR` | No se pudo guardar el pago o su sesión. |
+
+---
+
+### `GET /api/subscription`
+
+**Propósito:** Devuelve el plan, estado, fechas del periodo y consumo del usuario autenticado.
+
+**Content-Type:** `application/json`.
+
+**Autenticación:** Bearer de Clerk.
+
+#### Ejemplo cURL
+
+```bash
+curl -X GET \
+  "https://api.example.com/api/subscription" \
+  -H "Authorization: Bearer <token-de-clerk>"
+```
+
+#### Respuesta exitosa
+
+**HTTP Status:** `200 OK`
+
+```json
+{
+  "status": 200,
+  "data": {
+    "plan": {
+      "code": "standard",
+      "name": "Standard",
+      "periodicity": "MONTHLY"
+    },
+    "subscription": {
+      "status": "ACTIVE",
+      "plan_code": "standard",
+      "current_period_start": "2026-12-17T18:30:00+00:00",
+      "current_period_end": "2027-01-17T18:30:00+00:00"
+    },
+    "limits": {
+      "invoices_per_period": {
+        "limit": 30,
+        "used": 4,
+        "remaining": 26
+      }
+    }
+  }
+}
+```
+
+Las fechas usan ISO 8601 con zona horaria. Para FREE, el plan tiene `code: "free"` y las fechas del periodo son `null`; el límite proviene del catálogo. Para una suscripción vencida, `plan` es `null`, `subscription.status` es `EXPIRED` y `limits` es `{}`. El consumo cuenta facturas reservadas o usadas en el periodo; `remaining` no es negativo.
+
+#### Excepciones y respuestas de error
+
+| HTTP Status | `error_code` | Condición |
+|---|---|---|
+| `401` | `MISSING_AUTHORIZATION_HEADER` / `INVALID_TOKEN` | Falta o es inválido el token de Clerk. |
+| `500` | `SUBSCRIPTION_READ_ERROR` | No se pudo resolver la suscripción. |
+
+---
+
 ### `GET /`
 
 **Propósito:** Health check simple de la aplicación.
@@ -2637,6 +2840,87 @@ Este endpoint no lanza excepciones de negocio. Ante un fallo no controlado aplic
   "details": {}
 }
 ```
+
+---
+
+### `POST /webhooks/stripe`
+
+**Propósito:** Recibe y procesa eventos de pagos de Stripe. La firma se valida sobre el cuerpo HTTP crudo antes de confiar en su contenido. El procesamiento es transaccional e idempotente; no se encola un job.
+
+**Content-Type:** `application/json`.
+
+**Autenticación:** Firma de Stripe mediante `Stripe-Signature` (no Bearer).
+
+#### Headers y body
+
+| Elemento | Obligatorio | Descripción |
+|---|---|---|
+| `Stripe-Signature` | Sí | Firma generada por Stripe; se valida con `STRIPE_WEBHOOK_SECRET` y la tolerancia de tiempo del SDK (300 segundos por defecto). |
+| Body crudo | Sí | JSON de un evento Stripe tipo snapshot. No reformatear antes de verificar la firma. |
+
+El objeto raíz debe incluir `id`, `type`, `created` (timestamp Unix no negativo), `livemode` (booleano) y `data`; `data.object` es el objeto del evento. Los campos adicionales se ignoran para validar el esquema y el payload recibido se conserva para auditoría.
+
+Ejemplo mínimo de la forma esperada:
+
+```json
+{
+  "id": "evt_...",
+  "type": "payment_intent.succeeded",
+  "created": 1797541800,
+  "livemode": false,
+  "data": {
+    "object": {
+      "id": "pi_...",
+      "amount": 9900,
+      "currency": "mxn",
+      "metadata": {
+        "payment_id": "42"
+      }
+    }
+  }
+}
+```
+
+#### Eventos
+
+| Tipo de Stripe | Efecto |
+|---|---|
+| `payment_intent.succeeded` | Confirma el pago y activa la suscripción cuando los datos coinciden con el pago registrado. |
+| `payment_intent.payment_failed` | Marca el pago como fallido. |
+| `payment_intent.canceled` | Marca el pago como cancelado. |
+| Otros tipos (incluidos reembolsos y disputas) | Se registran como ignorados; no revocan automáticamente una suscripción. |
+
+Configura el destino de Stripe como **Snapshot** y suscríbelo a los tres eventos procesados. Los eventos duplicados, desconocidos, asociados a otro `livemode` o sin pago BillScan coincidente se aceptan sin aplicar efectos. Los duplicados no vuelven a ejecutar los efectos ya confirmados.
+
+#### Ejemplo cURL
+
+```bash
+curl -X POST \
+  "https://api.example.com/webhooks/stripe" \
+  -H "Content-Type: application/json" \
+  -H "Stripe-Signature: t=<timestamp>,v1=<firma>" \
+  --data-binary @stripe-event.json
+```
+
+#### Respuesta exitosa
+
+**HTTP Status:** `200 OK`
+
+```json
+{
+  "received": true
+}
+```
+
+También se responde `200` a eventos duplicados, desconocidos o ignorados por diferencia de entorno; esos casos no generan efectos de negocio.
+
+#### Excepciones y respuestas de error
+
+| HTTP Status | `error_code` | Condición |
+|---|---|---|
+| `400` | `PAYMENT_WEBHOOK_SIGNATURE_INVALID` | Falta la firma, no es válida o el cuerpo firmado fue alterado. No se persiste ni se procesa el evento. |
+| `400` | `PAYMENT_WEBHOOK_PAYLOAD_INVALID` | El body no es JSON válido o no tiene los campos requeridos. |
+| `500` | `PAYMENT_WEBHOOK_PROCESSING_FAILED` | Fallo al persistir el evento o aplicar sus efectos; Stripe puede reintentar. |
 
 ---
 
@@ -3113,6 +3397,15 @@ No existe endpoint de jobs. El cliente consulta `GET /api/receipts` (campo `esta
 | `PostgresDBException` | `500` | `POSTGRES_DB_ERROR` | Error de base de datos no público. |
 | `BadRequestError` | `400` | `NO_FILES_PROVIDED`, `INVALID_FILE_TYPE`, `UNRECOGNIZED_FILE`, `UNSUPPORTED_CSF_FORMAT`, `INVALID_CSF_FILE`, `CSF_RFC_MISSING`, `CSF_NO_REGIMEN`, `CSF_UNSUPPORTED_REGIMEN` | Errores de negocio públicos (incluye la ingesta CSF). |
 | `BillingProviderError` (y subclases) | `502` / `402` / `404` / `409` / `422` / `429` | `BILLING_*` | La clase base se lanza en la llamada a FacturaGPT, pero sus subclases específicas no se lanzan desde el flujo HTTP actual; en HTTP el mensaje se oculta. |
+| `InvalidPlanCodeError` | `422` | `INVALID_PLAN_CODE` | El checkout solicita un código que no corresponde a un plan pagado. |
+| `ActiveSubscriptionExistsError` | `409` | `ACTIVE_SUBSCRIPTION_EXISTS` | Se intenta comprar cuando ya hay una suscripción pagada activa. |
+| `PaymentReviewInProgressError` | `409` | `PAYMENT_REVIEW_IN_PROGRESS` | Hay un pago en revisión manual y el checkout está bloqueado. |
+| `PaymentWebhookSignatureInvalidError` | `400` | `PAYMENT_WEBHOOK_SIGNATURE_INVALID` | Firma de Stripe ausente o inválida. |
+| `PaymentWebhookPayloadInvalidError` | `400` | `PAYMENT_WEBHOOK_PAYLOAD_INVALID` | Payload de Stripe no parseable o incompleto. |
+| `PaymentWebhookProcessingFailedError` | `500` | `PAYMENT_WEBHOOK_PROCESSING_FAILED` | Fallo transitorio al procesar un evento de Stripe. |
+| `PaymentProviderError` / `PaymentPersistenceError` | `500` | `PAYMENT_PROVIDER_ERROR` / `PAYMENT_PERSISTENCE_ERROR` | Fallo al crear la intención de pago o persistir el checkout. |
+| `SubscriptionReadError` | `500` | `SUBSCRIPTION_READ_ERROR` | No se pudo resolver la suscripción del usuario. |
+| `PlanCatalogError` / `PlanNotFoundInCatalogError` | `500` | `PLAN_CATALOG_ERROR` / `PLAN_NOT_FOUND_IN_CATALOG` | Catálogo no disponible o incompleto. |
 | `RequestValidationError` | `400` | `VALIDATION_ERROR` | Validación de request. |
 | `Exception` no controlada | `500` | `INTERNAL_SERVER_ERROR` | Catch-all. |
 
