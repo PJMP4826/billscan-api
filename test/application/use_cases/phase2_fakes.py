@@ -225,6 +225,7 @@ class FakePlanCatalog(PlanCatalogPort):
                 periodicity=PlanPeriodicity.LIFETIME,
                 limit=LimitValue(max_invoices=self.free_limit),
             ),
+            description="Plan gratuito de prueba.",
             price=None,
         )
 

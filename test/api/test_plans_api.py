@@ -34,42 +34,52 @@ def _plans() -> list[PlanDto]:
         PlanDto(
             code="free",
             name="Prueba gratis",
+            description="Para probar la facturación.",
             periodicity="LIFETIME",
             price=None,
             invoices_limit=3,
             is_purchasable=False,
+            features=["1 RFC incluido"],
         ),
         PlanDto(
             code="emprendedor",
             name="Emprendedor",
+            description="Para empezar.",
             periodicity="MONTHLY",
             price=PlanPriceDto(9_900, "mxn", "99.00"),
             invoices_limit=10,
             is_purchasable=True,
+            features=["RFCs ilimitados", "Soporte prioritario"],
         ),
         PlanDto(
             code="standard",
             name="Standard",
+            description="Para negocios frecuentes.",
             periodicity="MONTHLY",
             price=PlanPriceDto(24_900, "mxn", "249.00"),
             invoices_limit=30,
             is_purchasable=True,
+            features=["RFCs ilimitados", "Soporte prioritario"],
         ),
         PlanDto(
             code="pro",
             name="Pro",
+            description="Para más volumen.",
             periodicity="MONTHLY",
             price=PlanPriceDto(65_900, "mxn", "659.00"),
             invoices_limit=80,
             is_purchasable=True,
+            features=["RFCs ilimitados", "Soporte prioritario"],
         ),
         PlanDto(
             code="plus",
             name="Plus",
+            description="Para alto volumen.",
             periodicity="MONTHLY",
             price=PlanPriceDto(164_900, "mxn", "1649.00"),
             invoices_limit=200,
             is_purchasable=True,
+            features=["RFCs ilimitados", "Soporte prioritario"],
         ),
     ]
 
@@ -119,10 +129,12 @@ def test_list_plans_is_public_and_returns_catalog_in_canonical_order(
     assert plans[0] == {
         "code": "free",
         "name": "Prueba gratis",
+        "description": "Para probar la facturación.",
         "periodicity": "LIFETIME",
         "price": None,
         "invoices_limit": 3,
         "is_purchasable": False,
+        "features": ["1 RFC incluido"],
     }
     assert plans[2]["price"] == {
         "amount_centavos": 24_900,
@@ -130,7 +142,7 @@ def test_list_plans_is_public_and_returns_catalog_in_canonical_order(
         "amount": "249.00",
     }
     assert plans[2]["is_purchasable"] is True
-    assert all("features" not in plan for plan in plans)
+    assert plans[1]["features"] == ["RFCs ilimitados", "Soporte prioritario"]
     assert "rfcs" not in response.text
 
 
