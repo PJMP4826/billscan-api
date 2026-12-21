@@ -84,6 +84,28 @@ def get_invoice_quota_repository():
     return InvoiceQuotaRepository(manager=database_connection_manager)
 
 
+def get_user_subscription_repository():
+    from src.infrastructure.repositories.user_subscription_repository import (
+        UserSubscriptionRepository,
+    )
+
+    return UserSubscriptionRepository(manager=database_connection_manager)
+
+
+def get_free_rfc_claim_repository():
+    from src.infrastructure.repositories.free_rfc_claim_repository import (
+        FreeRfcClaimRepository,
+    )
+
+    return FreeRfcClaimRepository(manager=database_connection_manager)
+
+
+def get_sql_unit_of_work():
+    from src.infrastructure.database.sql.sql_unit_of_work import SqlUnitOfWork
+
+    return SqlUnitOfWork(manager=database_connection_manager)
+
+
 def get_push_token_repository():
     from src.infrastructure.repositories.push_token_repository import (
         PushTokenRepository,

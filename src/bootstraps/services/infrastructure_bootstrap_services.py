@@ -95,6 +95,14 @@ def get_rfc_fingerprint():
     return HmacRfcFingerprint(secret=secret)
 
 
+def get_plan_catalog():
+    from src.infrastructure.adapters.catalog.hardcoded_plan_catalog_adapter import (
+        HardcodedPlanCatalogAdapter,
+    )
+
+    return HardcodedPlanCatalogAdapter()
+
+
 def get_facturagpt_billing_adapter():
     global _facturagpt_billing_adapter_instance
     if _facturagpt_billing_adapter_instance is None:

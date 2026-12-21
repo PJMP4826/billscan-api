@@ -3,6 +3,33 @@ from fastapi import BackgroundTasks
 from src.config.settings import settings
 
 
+def get_claim_free_rfc_use_case():
+    from src.application.use_cases.claim_free_rfc_use_case import (
+        ClaimFreeRfcUseCase,
+    )
+    from .repositories.repositories_bootstrap import get_free_rfc_claim_repository
+
+    return ClaimFreeRfcUseCase(claim_repository=get_free_rfc_claim_repository())
+
+
+def get_reserve_invoice_quota_use_case():
+    from src.application.use_cases.reserve_invoice_quota_use_case import (
+        ReserveInvoiceQuotaUseCase,
+    )
+    from src.bootstraps.services.infrastructure_bootstrap_services import (
+        get_plan_catalog,
+    )
+    from src.domain.services.entitlement_policy import EntitlementPolicy
+    from .repositories.repositories_bootstrap import get_sql_unit_of_work
+
+    return ReserveInvoiceQuotaUseCase(
+        unit_of_work_factory=get_sql_unit_of_work,
+        entitlement_policy=EntitlementPolicy(),
+        plan_catalog=get_plan_catalog(),
+        claim_free_rfc_use_case=get_claim_free_rfc_use_case(),
+    )
+
+
 def get_submit_receipt_use_case(background_tasks: BackgroundTasks):
     from src.application.use_cases.submit_receipt_use_case import SubmitReceiptUseCase
     from src.bootstraps.services.infrastructure_bootstrap_services import (
@@ -13,7 +40,6 @@ def get_submit_receipt_use_case(background_tasks: BackgroundTasks):
     )
     from .repositories.repositories_bootstrap import (
         get_fiscal_info_repository,
-        get_invoice_quota_repository,
         get_receipt_image_repository,
         get_receipt_job_details_repository,
     )
@@ -27,9 +53,8 @@ def get_submit_receipt_use_case(background_tasks: BackgroundTasks):
         receipt_job_details_repository=get_receipt_job_details_repository(),
         fiscal_info_repository=get_fiscal_info_repository(),
         data_encryptor=get_fernet_encryptor(),
-        invoice_quota_repository=get_invoice_quota_repository(),
+        reserve_invoice_quota_use_case=get_reserve_invoice_quota_use_case(),
         rfc_fingerprint=get_rfc_fingerprint(),
-        max_invoices_per_rfc=settings.billing_max_invoices_per_rfc,
     )
 
 
@@ -82,12 +107,15 @@ def get_create_fiscal_info_use_case():
     )
     from src.bootstraps.services.infrastructure_bootstrap_services import (
         get_fernet_encryptor,
+        get_rfc_fingerprint,
     )
-    from .repositories.repositories_bootstrap import get_fiscal_info_repository
+    from .repositories.repositories_bootstrap import get_sql_unit_of_work
 
     return CreateFiscalInfoUseCase(
-        fiscal_info_repository=get_fiscal_info_repository(),
+        unit_of_work_factory=get_sql_unit_of_work,
         encryptor=get_fernet_encryptor(),
+        rfc_fingerprint=get_rfc_fingerprint(),
+        claim_free_rfc_use_case=get_claim_free_rfc_use_case(),
     )
 
 
@@ -98,13 +126,16 @@ def get_create_fiscal_info_from_csf_use_case():
     from src.bootstraps.services.infrastructure_bootstrap_services import (
         get_fernet_encryptor,
         get_billing_customer_info_extractor,
+        get_rfc_fingerprint,
     )
-    from .repositories.repositories_bootstrap import get_fiscal_info_repository
+    from .repositories.repositories_bootstrap import get_sql_unit_of_work
 
     return CreateFiscalInfoFromCsfUseCase(
-        fiscal_info_repository=get_fiscal_info_repository(),
+        unit_of_work_factory=get_sql_unit_of_work,
         encryptor=get_fernet_encryptor(),
         extractor=get_billing_customer_info_extractor(),
+        rfc_fingerprint=get_rfc_fingerprint(),
+        claim_free_rfc_use_case=get_claim_free_rfc_use_case(),
     )
 
 
@@ -175,8 +206,8 @@ def get_initiate_billing_use_case():
         encryptor=get_fernet_encryptor(),
         file_storage=get_cloudflare_r2_file_storage_adapter(),
         invoice_quota_repository=get_invoice_quota_repository(),
+        reserve_invoice_quota_use_case=get_reserve_invoice_quota_use_case(),
         rfc_fingerprint=get_rfc_fingerprint(),
-        max_invoices_per_rfc=settings.billing_max_invoices_per_rfc,
         queue_publisher=AsyncioQueuePublisher(),
         max_storage_retries=settings.billing_storage_max_retries,
         storage_retry_delay_seconds=settings.billing_storage_retry_delay_seconds,
@@ -376,9 +407,15 @@ def get_ensure_user_use_case():
     from src.application.use_cases.ensure_user_exists_use_case import (
         EnsureUserExistsUseCase,
     )
-    from src.bootstraps.repositories.repositories_bootstrap import get_user_repository
+    from src.bootstraps.repositories.repositories_bootstrap import (
+        get_user_repository,
+        get_user_subscription_repository,
+    )
 
-    return EnsureUserExistsUseCase(users_repository=get_user_repository())
+    return EnsureUserExistsUseCase(
+        users_repository=get_user_repository(),
+        user_subscription_repository=get_user_subscription_repository(),
+    )
 
 
 def get_register_push_token_use_case():
