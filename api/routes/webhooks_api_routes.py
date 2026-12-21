@@ -4,6 +4,9 @@ from fastapi.responses import JSONResponse
 from api.http.controllers.receive_facturagpt_webhook_controller import (
     ReceiveFacturaGPTWebhookController,
 )
+from api.http.controllers.stripe_webhook_controller import (
+    StripeWebhookController,
+)
 from api.http.requests.webhook_event_request import WebHookEventRequest
 
 router = APIRouter()
@@ -26,3 +29,10 @@ async def webhooks_facturagpt(
     """
     controller = ReceiveFacturaGPTWebhookController()
     return await controller.handle(request=request, body=body, background_tasks=background_tasks)
+
+
+@router.post("/webhooks/stripe")
+async def stripe_webhook(request: Request) -> JSONResponse:
+    """Recibe webhooks de Stripe conservando el body crudo para verificar firma."""
+    controller = StripeWebhookController()
+    return await controller.handle(request=request)

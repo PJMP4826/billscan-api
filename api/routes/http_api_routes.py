@@ -10,6 +10,7 @@ from fastapi import (
 from pydantic import EmailStr
 
 from api.http.dependencies import get_current_user_id
+from api.http.requests.create_checkout_request import CreateCheckoutRequest
 from api.http.requests.fiscal_info_request import CreateFiscalInfoRequest
 from api.http.requests.push_token_request import PushTokenRequest
 from src.domain.enums.invoice_use import InvoiceUse
@@ -240,6 +241,20 @@ async def list_plans():
 
     controller = ListPlansController()
     return await controller.handle()
+
+
+@router.post("/payments/checkout")
+async def create_checkout(
+    payload: CreateCheckoutRequest,
+    user_id: UserId = Depends(get_current_user_id),
+):
+    """Crea un checkout de Stripe para el plan seleccionado."""
+    from api.http.controllers.create_checkout_controller import (
+        CreateCheckoutController,
+    )
+
+    controller = CreateCheckoutController()
+    return await controller.handle(user_id=user_id, request_data=payload)
 
 
 @router.get("/subscription")
