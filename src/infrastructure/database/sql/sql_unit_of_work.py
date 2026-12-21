@@ -13,6 +13,10 @@ from src.infrastructure.repositories.free_rfc_claim_repository import (
 from src.infrastructure.repositories.invoice_quota_repository import (
     InvoiceQuotaRepository,
 )
+from src.infrastructure.repositories.payment_event_repository import (
+    PaymentEventRepository,
+)
+from src.infrastructure.repositories.payment_repository import PaymentRepository
 from src.infrastructure.repositories.user_subscription_repository import (
     UserSubscriptionRepository,
 )
@@ -39,6 +43,12 @@ class SqlUnitOfWork(UnitOfWorkPort):
             manager=self._manager, connection=self._connection
         )
         self.fiscal_info = FiscalInfoRepository(
+            manager=self._manager, connection=self._connection
+        )
+        self.payments = PaymentRepository(
+            manager=self._manager, connection=self._connection
+        )
+        self.payment_events = PaymentEventRepository(
             manager=self._manager, connection=self._connection
         )
         return self
