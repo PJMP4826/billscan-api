@@ -6,11 +6,15 @@ import pytest
 from src.application.use_cases.create_checkout_use_case import (
     CreateCheckoutUseCase,
 )
+from src.application.dtos.provider_payment_status_dto import (
+    ProviderPaymentStatusDto,
+)
 from src.domain.entities.payment import Payment
 from src.domain.entities.user_subscription import UserSubscription
 from src.domain.enums.payment_provider import PaymentProvider
 from src.domain.enums.payment_status import PaymentStatus
 from src.domain.enums.plan_code import PlanCode
+from src.domain.enums.provider_payment_state import ProviderPaymentState
 from src.domain.enums.subscription_status import SubscriptionStatus
 from src.domain.errors.payment_error import (
     PaymentProviderError,
@@ -200,3 +204,167 @@ def test_provider_error_retry_reuses_idempotency_key() -> None:
         gateway.requests[0].idempotency_key
         == gateway.requests[1].idempotency_key
     )
+
+
+def _status(
+    *,
+    provider_payment_id: str = "pi_test_123",
+    state: ProviderPaymentState,
+    amount_centavos: int = 9_900,
+    currency: str = "mxn",
+) -> ProviderPaymentStatusDto:
+    return ProviderPaymentStatusDto(
+        provider=PaymentProvider.STRIPE,
+        provider_payment_id=provider_payment_id,
+        state=state,
+        amount_centavos=amount_centavos,
+        currency=currency,
+    )
+
+
+def test_checkout_reconciles_succeeded_intent_without_returning_token() -> None:
+    state = Phase4State()
+    gateway = FakePaymentGateway()
+    use_case = _use_case(state, gateway)
+    first = asyncio.run(
+        use_case.execute(UserId(_USER_ID), "emprendedor", now=_T0)
+    )
+    second_now = _T0 + timedelta(minutes=5)
+    gateway.retrieve_outcomes.append(
+        _status(state=ProviderPaymentState.SUCCEEDED)
+    )
+
+    with pytest.raises(ActiveSubscriptionExistsError):
+        asyncio.run(
+            use_case.execute(
+                UserId(_USER_ID), "emprendedor", now=second_now
+            )
+        )
+
+    payment = state.payments[first.payment_id]
+    assert payment.status is PaymentStatus.SUCCEEDED
+    assert payment.confirmed_at == second_now
+    assert len(gateway.requests) == 1
+    assert gateway.status_requests == ["pi_test_123"]
+    subscription = state.subscriptions[_USER_ID]
+    assert subscription.is_paid
+    assert subscription.first_paid_at == second_now
+    assert subscription.contracted_invoices_limit == 10
+
+
+def test_checkout_canceled_intent_creates_new_payment() -> None:
+    state = Phase4State()
+    gateway = FakePaymentGateway()
+    use_case = _use_case(state, gateway)
+    first = asyncio.run(
+        use_case.execute(UserId(_USER_ID), "emprendedor", now=_T0)
+    )
+    second_now = _T0 + timedelta(minutes=5)
+    gateway.retrieve_outcomes.append(
+        _status(state=ProviderPaymentState.CANCELED)
+    )
+
+    second = asyncio.run(
+        use_case.execute(
+            UserId(_USER_ID), "emprendedor", now=second_now
+        )
+    )
+
+    old_payment = state.payments[first.payment_id]
+    new_payment = state.payments[second.payment_id]
+    assert old_payment.status is PaymentStatus.CANCELED
+    assert old_payment.canceled_at == second_now
+    assert new_payment.status is PaymentStatus.PENDING
+    assert second.payment_id != first.payment_id
+    assert second.provider_payment_id != first.provider_payment_id
+    assert second.checkout_token != first.checkout_token
+    assert len(state.payments) == 2
+    assert len(gateway.requests) == 2
+    assert (
+        gateway.requests[0].idempotency_key
+        != gateway.requests[1].idempotency_key
+    )
+    assert gateway.status_requests == ["pi_test_123"]
+
+
+def test_checkout_retrieve_failure_keeps_pending_without_token() -> None:
+    state = Phase4State()
+    gateway = FakePaymentGateway()
+    use_case = _use_case(state, gateway)
+    first = asyncio.run(
+        use_case.execute(UserId(_USER_ID), "emprendedor", now=_T0)
+    )
+    gateway.retrieve_outcomes.append(
+        PaymentProviderError(error_code="STRIPE_API_CONNECTION_ERROR")
+    )
+
+    with pytest.raises(PaymentProviderError):
+        asyncio.run(
+            use_case.execute(
+                UserId(_USER_ID),
+                "emprendedor",
+                now=_T0 + timedelta(minutes=5),
+            )
+        )
+
+    payment = state.payments[first.payment_id]
+    assert payment.status is PaymentStatus.PENDING
+    assert len(gateway.requests) == 1
+    assert gateway.status_requests == ["pi_test_123"]
+    assert not state.subscriptions[_USER_ID].is_paid
+
+
+def test_checkout_succeeded_amount_mismatch_goes_to_review() -> None:
+    state = Phase4State()
+    gateway = FakePaymentGateway()
+    use_case = _use_case(state, gateway)
+    first = asyncio.run(
+        use_case.execute(UserId(_USER_ID), "emprendedor", now=_T0)
+    )
+    gateway.retrieve_outcomes.append(
+        _status(
+            state=ProviderPaymentState.SUCCEEDED,
+            amount_centavos=100,
+        )
+    )
+
+    with pytest.raises(PaymentReviewInProgressError):
+        asyncio.run(
+            use_case.execute(
+                UserId(_USER_ID),
+                "emprendedor",
+                now=_T0 + timedelta(minutes=5),
+            )
+        )
+
+    payment = state.payments[first.payment_id]
+    assert payment.status is PaymentStatus.REVIEW
+    assert not state.subscriptions[_USER_ID].is_paid
+    assert len(gateway.requests) == 1
+
+
+def test_checkout_webhook_wins_create_race_without_returning_token() -> None:
+    state = Phase4State()
+
+    class _WebhookWinsGateway(FakePaymentGateway):
+        async def create_payment(self, request):
+            session = await super().create_payment(request)
+            payment = state.payments[request.payment_id]
+            payment.mark_succeeded(
+                _T0, _T0 + timedelta(days=30), _T0
+            )
+            return session
+
+    gateway = _WebhookWinsGateway()
+
+    with pytest.raises(ActiveSubscriptionExistsError):
+        asyncio.run(
+            _use_case(state, gateway).execute(
+                UserId(_USER_ID), "emprendedor", now=_T0
+            )
+        )
+
+    payment = next(iter(state.payments.values()))
+    assert payment.status is PaymentStatus.SUCCEEDED
+    assert payment.provider_payment_id is None
+    assert len(gateway.requests) == 1

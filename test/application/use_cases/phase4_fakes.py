@@ -8,12 +8,16 @@ from src.application.dtos.provider_payment_request_dto import (
 from src.application.dtos.provider_payment_session_dto import (
     ProviderPaymentSessionDto,
 )
+from src.application.dtos.provider_payment_status_dto import (
+    ProviderPaymentStatusDto,
+)
 from src.domain.entities.payment import Payment
 from src.domain.entities.payment_event import PaymentEvent
 from src.domain.entities.user_subscription import UserSubscription
 from src.domain.enums.payment_provider import PaymentProvider
 from src.domain.enums.payment_status import PaymentStatus
 from src.domain.enums.plan_code import PlanCode
+from src.domain.enums.provider_payment_state import ProviderPaymentState
 
 
 @dataclass
@@ -171,9 +175,15 @@ class FakeUnitOfWork:
 class FakePaymentGateway:
     """Gateway configurable: resultados o excepciones en orden."""
 
-    def __init__(self, outcomes: list[object] | None = None) -> None:
+    def __init__(
+        self,
+        outcomes: list[object] | None = None,
+        retrieve_outcomes: list[object] | None = None,
+    ) -> None:
         self.outcomes = list(outcomes or [])
+        self.retrieve_outcomes = list(retrieve_outcomes or [])
         self.requests: list[ProviderPaymentRequestDto] = []
+        self.status_requests: list[str] = []
 
     async def create_payment(
         self, request: ProviderPaymentRequestDto
@@ -184,13 +194,41 @@ class FakePaymentGateway:
             if self.outcomes
             else ProviderPaymentSessionDto(
                 provider=PaymentProvider.STRIPE,
-                provider_payment_id="pi_test_123",
-                checkout_token="pi_test_123_secret_abc",
+                provider_payment_id=(
+                    "pi_test_123"
+                    if len(self.requests) == 1
+                    else f"pi_test_{len(self.requests)}"
+                ),
+                checkout_token=(
+                    "pi_test_123_secret_abc"
+                    if len(self.requests) == 1
+                    else f"pi_test_{len(self.requests)}_secret_abc"
+                ),
             )
         )
         if isinstance(outcome, Exception):
             raise outcome
         assert isinstance(outcome, ProviderPaymentSessionDto)
+        return outcome
+
+    async def retrieve_payment(
+        self, provider_payment_id: str
+    ) -> ProviderPaymentStatusDto:
+        self.status_requests.append(provider_payment_id)
+        outcome = (
+            self.retrieve_outcomes.pop(0)
+            if self.retrieve_outcomes
+            else ProviderPaymentStatusDto(
+                provider=PaymentProvider.STRIPE,
+                provider_payment_id=provider_payment_id,
+                state=ProviderPaymentState.IN_PROGRESS,
+                amount_centavos=9_900,
+                currency="mxn",
+            )
+        )
+        if isinstance(outcome, Exception):
+            raise outcome
+        assert isinstance(outcome, ProviderPaymentStatusDto)
         return outcome
 
 

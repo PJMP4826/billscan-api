@@ -421,6 +421,7 @@ def get_create_checkout_use_case():
         get_stripe_gateway,
     )
     from src.domain.enums.payment_provider import PaymentProvider
+    from src.domain.services.period_calculator import PeriodCalculator
     from .repositories.repositories_bootstrap import get_sql_unit_of_work
 
     return CreateCheckoutUseCase(
@@ -429,6 +430,9 @@ def get_create_checkout_use_case():
         payment_gateway=get_stripe_gateway(),
         provider=PaymentProvider.STRIPE,
         checkout_ttl_seconds=settings.payment_checkout_ttl_seconds,
+        period_calculator=PeriodCalculator(
+            timezone_name=settings.billing_timezone
+        ),
     )
 
 
