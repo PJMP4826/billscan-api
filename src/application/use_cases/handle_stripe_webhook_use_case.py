@@ -4,13 +4,15 @@ from datetime import datetime, timezone
 
 from src.application.dtos.payment_webhook_event_dto import PaymentWebhookEventDto
 from src.application.mappers.payment_webhook_mapper import PaymentWebhookMapper
+from src.application.services.payment_confirmation_service import (
+    PaymentConfirmationService,
+)
 from src.config.logger import logger
 from src.domain.entities.payment import Payment
 from src.domain.entities.payment_event import PaymentEvent
 from src.domain.enums.payment_environment import PaymentEnvironment
 from src.domain.enums.payment_event_kind import PaymentEventKind
 from src.domain.enums.payment_event_outcome import PaymentEventOutcome
-from src.domain.enums.payment_status import PaymentStatus
 from src.domain.errors.payment_error import (
     PaymentWebhookPayloadInvalidError,
     PaymentWebhookProcessingFailedError,
@@ -63,7 +65,9 @@ class HandleStripeWebhookUseCase:
     ) -> None:
         self._unit_of_work_factory = unit_of_work_factory
         self._webhook_handler = webhook_handler
-        self._period_calculator = period_calculator
+        self._confirmation_service = PaymentConfirmationService(
+            period_calculator
+        )
         self._expected_environment = expected_environment
 
     async def execute(
@@ -236,86 +240,15 @@ class HandleStripeWebhookUseCase:
     async def _apply_succeeded(
         self, uow: UnitOfWorkPort, payment: Payment, dto: PaymentWebhookEventDto
     ) -> bool:
-        if payment.status is PaymentStatus.SUCCEEDED:
-            return False
-        if payment.status in (PaymentStatus.CANCELED, PaymentStatus.REVIEW):
-            # Dinero confirmado sobre un pago terminal: no se reactiva ni
-            # se activa; queda para soporte (log de alerta).
-            logger.error(
-                "payment_intent.succeeded sobre pago %s en estado %s; "
-                "requiere revisión manual de soporte",
-                payment.id,
-                payment.status.value,
-            )
-            return False
-
         confirmed_at = dto.confirmed_at or dto.occurred_at
-
-        amount_matches = (
-            dto.amount_centavos is not None
-            and dto.amount_centavos == payment.amount_centavos
-            and (dto.currency or "").lower() == payment.currency
-        )
-        if not amount_matches or payment.user_id is None:
-            logger.error(
-                "Pago confirmado no activable (payment_id=%s, "
-                "amount_matches=%s, has_user=%s); pasa a REVIEW",
-                payment.id,
-                amount_matches,
-                payment.user_id is not None,
-            )
-            return self._to_review(payment, dto)
-
-        assert payment.user_id is not None
-        await uow.user_subscriptions.insert_free_if_not_exists(payment.user_id)
-        subscription = await uow.user_subscriptions.get_by_user_id(
-            payment.user_id, for_update=True
-        )
-        if subscription is None:
-            return self._to_review(payment, dto)
-        if subscription.is_paid and not subscription.is_expired_at(confirmed_at):
-            # Ya activó otro pago: este cobro no debe pisar el periodo.
-            logger.error(
-                "Pago confirmado con suscripción ya activa "
-                "(payment_id=%s, user_id=%s); pasa a REVIEW",
-                payment.id,
-                payment.user_id,
-            )
-            return self._to_review(payment, dto)
-
-        period_start, period_end = self._period_calculator.calculate(
-            confirmed_at
-        )
-        if not payment.mark_succeeded(
-            period_start,
-            period_end,
-            confirmed_at,
-            event_occurred_at=dto.occurred_at,
-        ):
-            return False
-
-        subscription.activate_paid(
-            plan_code=payment.plan_code,
-            period_start=period_start,
-            period_end=period_end,
+        return await self._confirmation_service.confirm_succeeded(
+            uow,
+            payment,
+            amount_centavos=dto.amount_centavos,
+            currency=dto.currency,
             confirmed_at=confirmed_at,
-            contracted_invoices_limit=payment.contracted_invoices_limit,
+            event_occurred_at=dto.occurred_at,
         )
-        await uow.user_subscriptions.save(subscription)
-        logger.info(
-            "Suscripción activada (payment_id=%s, user_id=%s, plan_code=%s)",
-            payment.id,
-            payment.user_id,
-            payment.plan_code.value,
-        )
-        return True
-
-    @staticmethod
-    def _to_review(payment: Payment, dto: PaymentWebhookEventDto) -> bool:
-        # mark_review solo transiciona desde PENDING/PROCESSING. Un FAILED
-        # que luego se confirma con datos inconsistentes queda FAILED y el
-        # evento como IGNORED, con el log de alerta ya emitido.
-        return payment.mark_review(event_occurred_at=dto.occurred_at)
 
     @staticmethod
     async def _finish(
