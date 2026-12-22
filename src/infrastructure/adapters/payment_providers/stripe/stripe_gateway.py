@@ -9,10 +9,24 @@ from src.application.dtos.provider_payment_request_dto import (
 from src.application.dtos.provider_payment_session_dto import (
     ProviderPaymentSessionDto,
 )
+from src.application.dtos.provider_payment_status_dto import (
+    ProviderPaymentStatusDto,
+)
 from src.config.logger import logger
 from src.domain.enums.payment_provider import PaymentProvider
+from src.domain.enums.provider_payment_state import ProviderPaymentState
 from src.domain.errors.payment_error import PaymentProviderError
 from src.domain.ports.payment_gateway_port import PaymentGatewayPort
+
+_STRIPE_STATUS_STATES = {
+    "succeeded": ProviderPaymentState.SUCCEEDED,
+    "canceled": ProviderPaymentState.CANCELED,
+    "processing": ProviderPaymentState.IN_PROGRESS,
+    "requires_action": ProviderPaymentState.IN_PROGRESS,
+    "requires_capture": ProviderPaymentState.IN_PROGRESS,
+    "requires_confirmation": ProviderPaymentState.IN_PROGRESS,
+    "requires_payment_method": ProviderPaymentState.IN_PROGRESS,
+}
 
 # Errores en los que Stripe rechazó la petición sin crear el PaymentIntent:
 # el pago local puede marcarse FAILED sin riesgo de duplicar un cobro.
@@ -117,4 +131,64 @@ class StripeGateway(PaymentGatewayPort):
             provider=PaymentProvider.STRIPE,
             provider_payment_id=provider_payment_id,
             checkout_token=checkout_token,
+        )
+
+    async def retrieve_payment(
+        self, provider_payment_id: str
+    ) -> ProviderPaymentStatusDto:
+        if (
+            not isinstance(provider_payment_id, str)
+            or not provider_payment_id.strip()
+        ):
+            raise PaymentProviderError(
+                error_code="INVALID_PROVIDER_PAYMENT_ID"
+            )
+        try:
+            intent = await self._client.v1.payment_intents.retrieve_async(
+                provider_payment_id.strip()
+            )
+        except _DEFINITIVE_ERRORS as exc:
+            raise PaymentProviderError(
+                error_code=_sanitize(exc.code, 100),
+                details={"failure_message": _sanitize(str(exc))},
+            ) from exc
+        except stripe.StripeError as exc:
+            raise PaymentProviderError(
+                error_code=_sanitize(exc.code, 100),
+                details={"failure_message": _sanitize(str(exc))},
+            ) from exc
+
+        provider_intent_id = getattr(intent, "id", None)
+        status = getattr(intent, "status", None)
+        amount_centavos = getattr(intent, "amount", None)
+        currency = getattr(intent, "currency", None)
+        state = _STRIPE_STATUS_STATES.get(str(status).lower()) if status else None
+        if (
+            provider_intent_id != provider_payment_id.strip()
+            or state is None
+            or isinstance(amount_centavos, bool)
+            or not isinstance(amount_centavos, int)
+            or amount_centavos <= 0
+            or not isinstance(currency, str)
+            or not currency.strip()
+        ):
+            logger.error(
+                "Stripe devolvió un PaymentIntent incompleto o con estado "
+                "desconocido (payment_id=%s, state=%s)",
+                provider_payment_id,
+                state.value if state is not None else status,
+            )
+            raise PaymentProviderError(
+                error_code="INCOMPLETE_PAYMENT_INTENT",
+                details={
+                    "failure_message": "Respuesta incompleta del proveedor."
+                },
+            )
+
+        return ProviderPaymentStatusDto(
+            provider=PaymentProvider.STRIPE,
+            provider_payment_id=provider_intent_id,
+            state=state,
+            amount_centavos=amount_centavos,
+            currency=currency.strip().lower(),
         )

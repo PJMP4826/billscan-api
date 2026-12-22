@@ -12,7 +12,9 @@ from src.application.dtos.provider_payment_request_dto import (
     ProviderPaymentRequestDto,
 )
 from src.domain.enums.payment_event_kind import PaymentEventKind
+from src.domain.enums.payment_provider import PaymentProvider
 from src.domain.enums.plan_code import PlanCode
+from src.domain.enums.provider_payment_state import ProviderPaymentState
 from src.domain.errors.payment_error import PaymentProviderError
 from src.infrastructure.adapters.payment_providers.stripe.stripe_gateway import (
     StripeGateway,
@@ -41,9 +43,15 @@ def _request() -> ProviderPaymentRequestDto:
 
 
 class _FakePaymentIntents:
-    def __init__(self, outcome: object) -> None:
+    def __init__(
+        self, outcome: object, retrieve_outcome: object | None = None
+    ) -> None:
         self.outcome = outcome
+        self.retrieve_outcome = (
+            outcome if retrieve_outcome is None else retrieve_outcome
+        )
         self.calls: list[tuple[dict[str, Any], dict[str, Any]]] = []
+        self.retrieve_calls: list[str] = []
 
     async def create_async(
         self, params: dict[str, Any], options: dict[str, Any] | None = None
@@ -53,11 +61,20 @@ class _FakePaymentIntents:
             raise self.outcome
         return self.outcome
 
+    async def retrieve_async(self, intent: str) -> object:
+        self.retrieve_calls.append(intent)
+        if isinstance(self.retrieve_outcome, Exception):
+            raise self.retrieve_outcome
+        return self.retrieve_outcome
+
 
 def _gateway(
-    outcome: object, monkeypatch: pytest.MonkeyPatch
+    outcome: object,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    retrieve_outcome: object | None = None,
 ) -> tuple[StripeGateway, _FakePaymentIntents]:
-    payment_intents = _FakePaymentIntents(outcome)
+    payment_intents = _FakePaymentIntents(outcome, retrieve_outcome)
     client = SimpleNamespace(
         v1=SimpleNamespace(payment_intents=payment_intents)
     )
@@ -82,6 +99,74 @@ def test_gateway_creates_payment_intent_with_idempotency_key(
     assert params["currency"] == "mxn"
     assert params["metadata"]["payment_id"] == "1"
     assert options == {"idempotency_key": "billscan-checkout-test"}
+
+
+@pytest.mark.parametrize(
+    ("stripe_status", "expected_state"),
+    [
+        ("succeeded", ProviderPaymentState.SUCCEEDED),
+        ("canceled", ProviderPaymentState.CANCELED),
+        ("processing", ProviderPaymentState.IN_PROGRESS),
+        ("requires_action", ProviderPaymentState.IN_PROGRESS),
+    ],
+)
+def test_gateway_retrieves_and_maps_payment_intent_status(
+    monkeypatch: pytest.MonkeyPatch,
+    stripe_status: str,
+    expected_state: ProviderPaymentState,
+) -> None:
+    gateway, payment_intents = _gateway(
+        SimpleNamespace(id="pi_create", client_secret="secret_create"),
+        monkeypatch,
+        retrieve_outcome=SimpleNamespace(
+            id="pi_test_123",
+            status=stripe_status,
+            amount=9_900,
+            currency="mxn",
+            client_secret="secret_should_not_be_exposed",
+        ),
+    )
+
+    status = asyncio.run(gateway.retrieve_payment("pi_test_123"))
+
+    assert status.provider is PaymentProvider.STRIPE
+    assert status.provider_payment_id == "pi_test_123"
+    assert status.state is expected_state
+    assert status.amount_centavos == 9_900
+    assert status.currency == "mxn"
+    assert not hasattr(status, "checkout_token")
+    assert payment_intents.retrieve_calls == ["pi_test_123"]
+
+
+def test_gateway_rejects_unknown_retrieved_status(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    gateway, _ = _gateway(
+        SimpleNamespace(id="pi_create", client_secret="secret_create"),
+        monkeypatch,
+        retrieve_outcome=SimpleNamespace(
+            id="pi_test_123",
+            status="some_new_status",
+            amount=9_900,
+            currency="mxn",
+        ),
+    )
+
+    with pytest.raises(PaymentProviderError):
+        asyncio.run(gateway.retrieve_payment("pi_test_123"))
+
+
+def test_gateway_classifies_retrieve_error_as_provider_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    gateway, _ = _gateway(
+        SimpleNamespace(id="pi_create", client_secret="secret_create"),
+        monkeypatch,
+        retrieve_outcome=stripe.APIConnectionError("Network error."),
+    )
+
+    with pytest.raises(PaymentProviderError):
+        asyncio.run(gateway.retrieve_payment("pi_test_123"))
 
 
 def test_gateway_classifies_invalid_request_as_definitive(
