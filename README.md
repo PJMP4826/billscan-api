@@ -2753,7 +2753,7 @@ curl -X POST \
 | `provider_payment_id` | Identificador del `PaymentIntent` de Stripe; puede ser `null` si el proveedor no lo devolvió. |
 | `checkout_token` | `client_secret` opaco del `PaymentIntent`, usado por el cliente para confirmar el pago con Stripe; puede ser `null`. No se debe registrar en logs ni usar como confirmación de pago. |
 
-Los reintentos reutilizan un pago pendiente compatible del mismo usuario y plan dentro del plazo configurado (15 minutos por defecto). No se crea otro pago mientras el usuario tenga un plan pagado activo o un pago en revisión manual.
+Los reintentos reutilizan un pago pendiente compatible del mismo usuario y plan dentro del plazo configurado (15 minutos por defecto). Antes de reutilizar un pago ya asociado a un `PaymentIntent`, el servicio consulta su estado en Stripe: si ya está `succeeded`, reconcilia la suscripción y responde `409 ACTIVE_SUBSCRIPTION_EXISTS` sin devolver `checkout_token`; si está `canceled`, crea un pago nuevo. No se crea otro pago mientras el usuario tenga un plan pagado activo o un pago en revisión manual.
 
 #### Excepciones y respuestas de error
 
@@ -2761,11 +2761,11 @@ Los reintentos reutilizan un pago pendiente compatible del mismo usuario y plan 
 |---|---|---|
 | `400` | `VALIDATION_ERROR` | Falta `plan_code`, el body no es válido o contiene campos extra. |
 | `401` | `MISSING_AUTHORIZATION_HEADER` / `INVALID_TOKEN` | Falta o es inválido el token de Clerk. |
-| `409` | `ACTIVE_SUBSCRIPTION_EXISTS` | El usuario ya tiene un plan pagado activo. |
+| `409` | `ACTIVE_SUBSCRIPTION_EXISTS` | El usuario ya tiene un plan pagado activo o su pago reutilizado ya fue confirmado en Stripe. |
 | `409` | `PAYMENT_REVIEW_IN_PROGRESS` | Hay un pago pendiente de revisión manual. |
 | `422` | `INVALID_PLAN_CODE` | El código no corresponde a un plan pagado admitido. |
 | `500` | `PLAN_NOT_FOUND_IN_CATALOG` | El plan pagado no está disponible en el catálogo interno. |
-| `500` | `PAYMENT_PROVIDER_ERROR` | Stripe no pudo iniciar el pago. |
+| `500` | `PAYMENT_PROVIDER_ERROR` | Stripe no pudo iniciar o consultar el pago. |
 | `500` | `PAYMENT_PERSISTENCE_ERROR` | No se pudo guardar el pago o su sesión. |
 
 ---

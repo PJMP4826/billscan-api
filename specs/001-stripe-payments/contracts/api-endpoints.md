@@ -275,7 +275,10 @@ Crea o reutiliza un pago pendiente para un plan pagado.
 
 - `checkout_token` es un token opaco del proveedor y solo se devuelve al usuario dueño del pago.
 - No se registra `checkout_token` en logs.
-- Si existe un pago PENDING/PROCESSING compatible, se reutiliza y se devuelve su `checkout_token`.
+- Si existe un pago PENDING/PROCESSING compatible con `provider_payment_id`, se consulta su estado real en Stripe antes de reutilizarlo.
+- Si el pago en Stripe ya está `succeeded`, se reconcilia y activa la suscripción, se responde `409 ACTIVE_SUBSCRIPTION_EXISTS` y nunca se devuelve `checkout_token`.
+- Si el pago en Stripe está `canceled`, se marca localmente como `CANCELED` y se crea un pago nuevo con otra `idempotency_key`.
+- Si Stripe devuelve otro estado no terminal, se reutiliza el `checkout_token` existente. Si la consulta falla o devuelve un estado inconsistente, se responde `500 PAYMENT_PROVIDER_ERROR` sin devolver `checkout_token`.
 - Al crear el pago se guarda `contracted_invoices_limit` como snapshot del límite vigente del catálogo; la respuesta del checkout no cambia.
 - Si el pago existente ya no es reutilizable, se crea uno nuevo.
 - No se permite checkout con plan FREE.
@@ -289,7 +292,7 @@ Crea o reutiliza un pago pendiente para un plan pagado.
 | 400 | `VALIDATION_ERROR` | Body inválido o falta `plan_code`. |
 | 401 | `MISSING_AUTHORIZATION_HEADER` / `INVALID_TOKEN` | Falta token o es inválido. |
 | 403 | `SUBSCRIPTION_EXPIRED` | Usuario vencido que intenta una operación no permitida. No aplica a checkout de renovación. |
-| 409 | `ACTIVE_SUBSCRIPTION_EXISTS` | Ya existe un plan pagado activo. |
+| 409 | `ACTIVE_SUBSCRIPTION_EXISTS` | Ya existe un plan pagado activo, incluido un pago reutilizado que Stripe confirma como `succeeded`. |
 | 409 | `PAYMENT_REVIEW_IN_PROGRESS` | Existe un pago en `REVIEW`; el checkout está bloqueado. |
 | 422 | `INVALID_PLAN_CODE` | El código no es un plan pagado válido. |
 | 500 | `PLAN_NOT_FOUND_IN_CATALOG` | El plan pagado falta en el catálogo interno. |
@@ -300,6 +303,7 @@ Crea o reutiliza un pago pendiente para un plan pagado.
 
 - Se bloquea por usuario para evitar dos checkouts concurrentes.
 - Se busca un pago PENDING/PROCESSING compatible por usuario y plan.
+- Antes de reutilizar un pago con `provider_payment_id`, se consulta su estado en Stripe; un pago `succeeded` se reconcilia sin exponer su `client_secret` y un pago `canceled` se reemplaza.
 - Si Stripe devuelve un error ambiguo, el pago se conserva PENDING para reintento/conciliación.
 - Si Stripe devuelve un error definitivo, el pago se marca FAILED.
 - No se usa la respuesta del navegador como confirmación de pago.
